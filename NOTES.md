@@ -84,6 +84,22 @@ Running log per CLAUDE.md. Updated as of 2026-07-19 (Phase 0).
   movement.
 - Dashboard shows all three monthly: income MTD, expenses MTD, NW change MTD.
 
+## Category taxonomy (owner-driven, 2026-07-19)
+
+- **expense** (count toward spending): Food ($650 limit), Subscriptions ($30),
+  Living expenses, Personal, Car — last three limitless, shown as totals.
+- **fixed**: Rent $1,034/mo flat (owner fronts $3,100, roommates repay — tx ignored).
+- **excluded**: Transfer (cc payments, savings↔checking, →Vanguard), Rent received,
+  Friends payback, Business (flipping), Refund.
+- **income**: Flipping income — categorizing an inflow here auto-logs income.
+- Review page learns merchant→category rules; transfers auto-detected.
+- Refund flow: "Plan to refund" → high-pri task; equal-amount same-merchant credit
+  auto-pairs and completes the task. Partial refunds (MP400 $10 overcharge) need a
+  manual "Refund" categorization on the credit.
+- Truck: manual account for now, staleness 35 days; owner updates by voice.
+  KBB scraper decision deferred to Phase 4 (worth revisiting: formula-based
+  depreciation may beat scraping).
+
 ## Incident log
 
 - 2026-07-19: create-next-app's generated `CLAUDE.md` briefly overwrote the project `CLAUDE.md` during scaffolding; restored from the original content, with an added `@AGENTS.md` import (Next.js 16 guidance bundled by create-next-app).
