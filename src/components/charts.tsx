@@ -188,11 +188,13 @@ function NoteTooltip({
   payload,
   label,
   unit,
+  seriesLabel,
 }: {
   active?: boolean;
   payload?: { dataKey?: string | number; value?: number | string; payload?: { note?: string | null } }[];
   label?: string;
   unit?: string;
+  seriesLabel?: string;
 }) {
   if (!active || !payload?.length) return null;
   const entries = payload.filter((p) => p.value != null);
@@ -213,13 +215,58 @@ function NoteTooltip({
       <p style={{ color: "#a3a3a3", marginBottom: 4 }}>{label}</p>
       {entries.map((p, i) => (
         <p key={i}>
-          {SERIES_LABELS[String(p.dataKey)] ?? p.dataKey}: {Number(p.value).toFixed(1)}
+          {SERIES_LABELS[String(p.dataKey)] ?? seriesLabel ?? p.dataKey}:{" "}
+          {Number(p.value).toFixed(1)}
           {unit ?? ""}
         </p>
       ))}
       {note && (
         <p style={{ marginTop: 4, fontStyle: "italic", color: "#d4b483" }}>&ldquo;{note}&rdquo;</p>
       )}
+    </div>
+  );
+}
+
+// Lab-marker trend: one marker across panels, panel notes in the tooltip.
+export function MarkerLine({
+  data,
+  label,
+  unit,
+}: {
+  data: { date: string; value: number; note?: string | null }[];
+  label: string;
+  unit?: string;
+}) {
+  return (
+    <div className="h-36 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis
+            dataKey="date"
+            tick={{ fill: INK_MUTED, fontSize: 11 }}
+            tickLine={false}
+            axisLine={{ stroke: GRID }}
+            minTickGap={40}
+          />
+          <YAxis
+            tick={{ fill: INK_MUTED, fontSize: 11 }}
+            tickLine={false}
+            axisLine={false}
+            width={44}
+            domain={["auto", "auto"]}
+          />
+          <Tooltip content={<NoteTooltip unit={unit ? ` ${unit}` : ""} seriesLabel={label} />} />
+          <Line
+            type="monotone"
+            dataKey="value"
+            stroke={SERIES}
+            strokeWidth={2}
+            dot={{ r: 4, fill: SERIES, strokeWidth: 0 }}
+            activeDot={{ r: 5 }}
+          />
+        </LineChart>
+      </ResponsiveContainer>
     </div>
   );
 }

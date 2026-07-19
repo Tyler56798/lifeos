@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { SimpleLine, BodyFatChart, BodyCompChart } from "@/components/charts";
+import { SimpleLine, BodyFatChart, BodyCompChart, MarkerLine } from "@/components/charts";
+import { PanelRow } from "@/components/panel-row";
 import { HealthUpload } from "@/components/health-upload";
 import { DexaRow } from "@/components/dexa-row";
 import { NutritionReportButton } from "@/components/nutrition-report-button";
@@ -50,7 +51,7 @@ export default async function HealthPage() {
     supabase.from("oura_daily").select("date, readiness, sleep_score, hrv, resting_hr, total_sleep_hours").order("date").limit(4000),
     supabase.from("oura_tokens").select("user_id").maybeSingle(),
     supabase.from("dexa_scans").select("id, date, body_fat_pct, lean_mass_lb, fat_mass_lb, note").order("date"),
-    supabase.from("blood_panels").select("id, date, extracted_json, created_at").order("created_at", { ascending: false }).limit(5),
+    supabase.from("blood_panels").select("id, date, note, extracted_json, created_at").order("date", { ascending: false, nullsFirst: false }),
     supabase.from("workouts").select("date, type, detail").order("date", { ascending: false }).limit(7),
     supabase.from("weekly_reports").select("week_start, content, created_at").order("week_start", { ascending: false }).limit(1),
   ]);
@@ -122,6 +123,34 @@ export default async function HealthPage() {
     }
   }
   const latestReport = reports?.[0];
+
+  // Marker trends across panels — grouped by normalized marker name so
+  // "Testosterone, Total" and "Testosterone Total" line up.
+  type PanelMarker = { name: string; value: number; unit?: string; flag?: string | null };
+  const markerSeries = new Map<
+    string,
+    { label: string; unit?: string; points: { date: string; value: number; note: string | null }[] }
+  >();
+  const datedPanels = (panels ?? [])
+    .filter((p) => p.date)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  for (const p of datedPanels) {
+    const markers = Array.isArray((p.extracted_json as { markers?: PanelMarker[] })?.markers)
+      ? (p.extracted_json as { markers: PanelMarker[] }).markers
+      : [];
+    for (const m of markers) {
+      if (typeof m.value !== "number" || !m.name) continue;
+      const key = m.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const entry = markerSeries.get(key) ?? { label: m.name, unit: m.unit, points: [] };
+      entry.label = m.name;
+      entry.unit = m.unit ?? entry.unit;
+      entry.points.push({ date: fmtDay(String(p.date)), value: m.value, note: p.note ?? null });
+      markerSeries.set(key, entry);
+    }
+  }
+  const trendedMarkers = [...markerSeries.values()]
+    .filter((m) => m.points.length >= 2)
+    .sort((a, b) => a.label.localeCompare(b.label));
 
   const latest = (type: string) => latestMetrics?.find((m) => m.type === type);
   const bpSys = latest("blood_pressure_sys");
@@ -390,37 +419,19 @@ export default async function HealthPage() {
           </div>
           {panels?.length ? (
             <div className="space-y-3">
-              {panels.map((p) => {
-                const markers = Array.isArray(
-                  (p.extracted_json as { markers?: unknown[] })?.markers
-                )
-                  ? ((p.extracted_json as { markers: { name: string; value: number; unit?: string; flag?: string | null }[] }).markers)
-                  : [];
-                return (
-                  <div key={p.id}>
-                    <p className="mb-1 text-xs text-neutral-500">
-                      {p.date ? String(p.date) : "Date unknown"} · {markers.length} markers
-                    </p>
-                    {markers.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {markers.slice(0, 24).map((m, i) => (
-                          <span
-                            key={i}
-                            className={`rounded px-1.5 py-0.5 text-[11px] ${
-                              m.flag
-                                ? "bg-amber-950 text-amber-300"
-                                : "bg-neutral-900 text-neutral-400"
-                            }`}
-                          >
-                            {m.name} {m.value}
-                            {m.unit ? ` ${m.unit}` : ""}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+              {panels.map((p) => (
+                <PanelRow
+                  key={p.id}
+                  id={p.id}
+                  date={p.date ? String(p.date) : null}
+                  note={p.note ?? null}
+                  markers={
+                    Array.isArray((p.extracted_json as { markers?: unknown[] })?.markers)
+                      ? ((p.extracted_json as { markers: { name: string; value: number; unit?: string; flag?: string | null }[] }).markers)
+                      : []
+                  }
+                />
+              ))}
             </div>
           ) : (
             <p className="text-xs text-neutral-500">
@@ -428,6 +439,28 @@ export default async function HealthPage() {
             </p>
           )}
         </section>
+
+        {trendedMarkers.length > 0 && (
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+            <h2 className="mb-3 text-sm font-medium">
+              Marker trends{" "}
+              <span className="text-neutral-500">
+                — {trendedMarkers.length} markers with 2+ panels; hover shows panel notes
+              </span>
+            </h2>
+            <div className="grid gap-5 sm:grid-cols-2">
+              {trendedMarkers.map((m) => (
+                <div key={m.label}>
+                  <h3 className="mb-1.5 text-xs uppercase tracking-wider text-neutral-500">
+                    {m.label}
+                    {m.unit ? ` (${m.unit})` : ""}
+                  </h3>
+                  <MarkerLine data={m.points} label={m.label} unit={m.unit} />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
     </div>
   );
