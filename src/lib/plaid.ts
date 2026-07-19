@@ -57,7 +57,9 @@ export async function syncItemBalances(admin: Admin, item: PlaidItemRow) {
   for (const acct of data.accounts) {
     // Liabilities report positive balances; store the absolute owed amount.
     const value = Math.abs(acct.balances.current ?? 0);
-    const name = `${item.institution_name ?? "Bank"}: ${acct.name}`;
+    // Include last-4 so same-named accounts (Chase's three "CREDIT CARD"s)
+    // don't collide on the unique (user_id, name) constraint.
+    const name = `${item.institution_name ?? "Bank"}: ${acct.name}${acct.mask ? ` ••${acct.mask}` : ""}`;
     const { error } = await admin.from("accounts").upsert(
       {
         user_id: item.user_id,

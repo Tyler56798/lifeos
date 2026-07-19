@@ -9,6 +9,12 @@ const PUBLIC_PATHS = ["/login", "/privacy", "/terms"];
 // Single-user gate: every route except the public pages requires a session
 // belonging to ALLOWED_EMAIL. Anyone else is signed out and sent to /login.
 export async function proxy(request: NextRequest) {
+  // API routes enforce their own auth (owner session or CRON_SECRET) —
+  // redirecting them to /login would break cron jobs and fetch() calls.
+  if (request.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.next({ request });
+  }
+
   if (PUBLIC_PATHS.includes(request.nextUrl.pathname) && request.nextUrl.pathname !== "/login") {
     return NextResponse.next({ request });
   }
