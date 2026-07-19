@@ -13,7 +13,8 @@ export default async function TransactionsPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [{ data: transactions }, { data: budgets }, { data: accounts }] = await Promise.all([
+  const [{ data: transactions }, { data: budgets }, { data: accounts }, { data: flipping }] =
+    await Promise.all([
     supabase
       .from("transactions")
       .select("id, date, name, merchant, amount, plaid_category, budget_category, reviewed, pending, refund_status, account_id")
@@ -23,6 +24,12 @@ export default async function TransactionsPage() {
       .limit(150),
     supabase.from("budgets").select("category, behavior").order("category"),
     supabase.from("accounts").select("id, name").eq("source", "plaid"),
+    supabase
+      .from("accounts")
+      .select("id, name, current_value")
+      .eq("source", "manual")
+      .like("name", "Flipping:%")
+      .gt("current_value", 0),
   ]);
 
   const accountNames = Object.fromEntries((accounts ?? []).map((a) => [a.id, a.name]));
@@ -51,6 +58,11 @@ export default async function TransactionsPage() {
             account_name: t.account_id ? (accountNames[t.account_id] ?? null) : null,
           }))}
           categories={categories}
+          flippingAccounts={(flipping ?? []).map((f) => ({
+            id: f.id,
+            name: f.name.replace(/^Flipping:\s*/, ""),
+            value: Number(f.current_value),
+          }))}
         />
       </main>
     </div>

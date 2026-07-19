@@ -5,6 +5,7 @@ import { SimpleLine, BodyFatChart, BodyCompChart } from "@/components/charts";
 import { HealthUpload } from "@/components/health-upload";
 import { DexaRow } from "@/components/dexa-row";
 import { NutritionReportButton } from "@/components/nutrition-report-button";
+import { OuraBackfillButton } from "@/components/oura-backfill-button";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Health — LifeOS" };
@@ -46,7 +47,7 @@ export default async function HealthPage() {
       .order("date", { ascending: false })
       .limit(30),
     supabase.from("macros").select("date, protein_g, carbs_g, fat_g, calories").order("date", { ascending: false }).limit(7),
-    supabase.from("oura_daily").select("date, readiness, sleep_score, hrv, resting_hr, total_sleep_hours").order("date", { ascending: false }).limit(14),
+    supabase.from("oura_daily").select("date, readiness, sleep_score, hrv, resting_hr, total_sleep_hours").order("date").limit(4000),
     supabase.from("oura_tokens").select("user_id").maybeSingle(),
     supabase.from("dexa_scans").select("id, date, body_fat_pct, lean_mass_lb, fat_mass_lb, note").order("date"),
     supabase.from("blood_panels").select("id, date, extracted_json, created_at").order("created_at", { ascending: false }).limit(5),
@@ -116,8 +117,27 @@ export default async function HealthPage() {
   const bpSys = latest("blood_pressure_sys");
   const bpDia = latest("blood_pressure_dia");
   const rhr = latest("resting_hr");
-  const lastOura = oura?.[0];
+  const ouraRows = oura ?? [];
+  const lastOura = ouraRows[ouraRows.length - 1];
   const ouraConnected = !!ouraToken;
+
+  // Oura history charts — labels carry the year once the span exceeds ~6 months
+  const ouraSpanDays =
+    ouraRows.length >= 2
+      ? (new Date(String(ouraRows[ouraRows.length - 1].date)).getTime() -
+          new Date(String(ouraRows[0].date)).getTime()) /
+        86400000
+      : 0;
+  const fmtOuraDay = (d: string) => {
+    const dt = new Date(d + "T12:00:00");
+    return ouraSpanDays > 200
+      ? `${dt.toLocaleDateString("en-US", { month: "short" })} '${String(dt.getFullYear()).slice(2)}`
+      : dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  };
+  const ouraSeries = (key: "readiness" | "sleep_score" | "hrv" | "resting_hr" | "total_sleep_hours") =>
+    ouraRows
+      .filter((r) => r[key] != null)
+      .map((r) => ({ date: fmtOuraDay(String(r.date)), value: Number(r[key]) }));
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -173,6 +193,40 @@ export default async function HealthPage() {
           <h2 className="mb-3 text-sm font-medium">Weight</h2>
           <SimpleLine data={weightPoints} valueLabel="Weight" unit="lb" />
         </section>
+
+        {ouraConnected && (
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-medium">
+                Oura history{" "}
+                <span className="text-neutral-500">({ouraRows.length} days)</span>
+              </h2>
+              <OuraBackfillButton />
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div>
+                <h3 className="mb-1.5 text-xs uppercase tracking-wider text-neutral-500">Readiness</h3>
+                <SimpleLine data={ouraSeries("readiness")} valueLabel="Readiness" />
+              </div>
+              <div>
+                <h3 className="mb-1.5 text-xs uppercase tracking-wider text-neutral-500">Sleep score</h3>
+                <SimpleLine data={ouraSeries("sleep_score")} valueLabel="Sleep score" />
+              </div>
+              <div>
+                <h3 className="mb-1.5 text-xs uppercase tracking-wider text-neutral-500">HRV</h3>
+                <SimpleLine data={ouraSeries("hrv")} valueLabel="HRV" unit="ms" />
+              </div>
+              <div>
+                <h3 className="mb-1.5 text-xs uppercase tracking-wider text-neutral-500">Resting HR</h3>
+                <SimpleLine data={ouraSeries("resting_hr")} valueLabel="Resting HR" unit="bpm" />
+              </div>
+              <div className="sm:col-span-2">
+                <h3 className="mb-1.5 text-xs uppercase tracking-wider text-neutral-500">Total sleep</h3>
+                <SimpleLine data={ouraSeries("total_sleep_hours")} valueLabel="Sleep" unit="h" />
+              </div>
+            </div>
+          </section>
+        )}
 
         <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
           <div className="mb-3 flex items-center justify-between">

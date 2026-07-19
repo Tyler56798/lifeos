@@ -567,28 +567,62 @@ function MetricCard({ label, value, sub }: { label: string; value: string; sub: 
   );
 }
 
+function AccountRow({ a, indent }: { a: Account; indent?: boolean }) {
+  return (
+    <li className={`flex items-baseline gap-2 text-sm ${indent ? "pl-4" : ""}`}>
+      <span className={`truncate ${indent ? "text-neutral-400" : ""}`}>
+        {indent ? a.name.replace(/^Flipping:\s*/, "") : a.name}
+      </span>
+      {isStale(a) && (
+        <span
+          title={`Not updated since ${new Date(a.last_updated).toLocaleDateString()}`}
+          className="shrink-0 rounded bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-amber-400"
+        >
+          stale
+        </span>
+      )}
+      <span className="ml-auto shrink-0 tabular-nums text-neutral-300">
+        {usd.format(Number(a.current_value))}
+      </span>
+    </li>
+  );
+}
+
 function AccountGroup({ title, accounts }: { title: string; accounts: Account[] }) {
+  const flipping = accounts.filter((a) => a.name.startsWith("Flipping:"));
+  const rest = accounts.filter((a) => !a.name.startsWith("Flipping:"));
+  const flippingTotal = flipping.reduce((s, a) => s + Number(a.current_value), 0);
+
   return (
     <div>
       <h3 className="mb-2 text-xs uppercase tracking-wider text-neutral-500">{title}</h3>
       {accounts.length === 0 && <p className="text-xs text-neutral-600">None</p>}
       <ul className="space-y-1.5">
-        {accounts.map((a) => (
-          <li key={a.id} className="flex items-baseline gap-2 text-sm">
-            <span className="truncate">{a.name}</span>
-            {isStale(a) && (
-              <span
-                title={`Not updated since ${new Date(a.last_updated).toLocaleDateString()}`}
-                className="shrink-0 rounded bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-amber-400"
-              >
-                stale
-              </span>
-            )}
-            <span className="ml-auto shrink-0 tabular-nums text-neutral-300">
-              {usd.format(Number(a.current_value))}
-            </span>
-          </li>
+        {rest.map((a) => (
+          <AccountRow key={a.id} a={a} />
         ))}
+        {flipping.length > 0 && (
+          <li className="text-sm">
+            <details>
+              <summary className="flex cursor-pointer list-none items-baseline gap-2 [&::-webkit-details-marker]:hidden">
+                <span className="truncate">
+                  Flipping inventory{" "}
+                  <span className="text-xs text-neutral-500">
+                    ({flipping.length}) ▾
+                  </span>
+                </span>
+                <span className="ml-auto shrink-0 tabular-nums text-neutral-300">
+                  {usd.format(flippingTotal)}
+                </span>
+              </summary>
+              <ul className="mt-1.5 space-y-1.5">
+                {flipping.map((a) => (
+                  <AccountRow key={a.id} a={a} indent />
+                ))}
+              </ul>
+            </details>
+          </li>
+        )}
       </ul>
     </div>
   );

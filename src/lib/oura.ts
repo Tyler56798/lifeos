@@ -73,14 +73,25 @@ async function getAccessToken(admin: Admin, userId: string): Promise<string | nu
   return tokens.access_token;
 }
 
-async function ouraGet(token: string, path: string, params: Record<string, string>) {
-  const url = `${API}${path}?${new URLSearchParams(params)}`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-  if (!res.ok) throw new Error(`Oura ${path} failed: ${res.status}`);
-  return (await res.json()) as { data: Record<string, unknown>[] };
+// Paginated fetch — follows next_token until the full range is returned.
+async function ouraGetAll(token: string, path: string, params: Record<string, string>) {
+  const data: Record<string, unknown>[] = [];
+  let nextToken: string | undefined;
+  do {
+    const qs = new URLSearchParams({ ...params, ...(nextToken ? { next_token: nextToken } : {}) });
+    const res = await fetch(`${API}${path}?${qs}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error(`Oura ${path} failed: ${res.status}`);
+    const json = (await res.json()) as { data: Record<string, unknown>[]; next_token?: string };
+    data.push(...json.data);
+    nextToken = json.next_token ?? undefined;
+  } while (nextToken);
+  return { data };
 }
 
-// Pull the last N days of readiness / sleep into oura_daily.
+// Pull the last N days of readiness / sleep into oura_daily. Large N (e.g.
+// 3650) performs a full-history backfill — pagination handles the volume.
 export async function syncOura(admin: Admin, userId: string, days = 7) {
   const token = await getAccessToken(admin, userId);
   if (!token) return { skipped: "Oura not connected" };
@@ -92,9 +103,9 @@ export async function syncOura(admin: Admin, userId: string, days = 7) {
   const range = { start_date: start, end_date: end };
 
   const [readiness, sleepDaily, sleepDetail] = await Promise.all([
-    ouraGet(token, "/usercollection/daily_readiness", range),
-    ouraGet(token, "/usercollection/daily_sleep", range),
-    ouraGet(token, "/usercollection/sleep", range),
+    ouraGetAll(token, "/usercollection/daily_readiness", range),
+    ouraGetAll(token, "/usercollection/daily_sleep", range),
+    ouraGetAll(token, "/usercollection/sleep", range),
   ]);
 
   const byDay = new Map<string, Record<string, unknown>>();
@@ -119,12 +130,20 @@ export async function syncOura(admin: Admin, userId: string, days = 7) {
     });
   }
 
+  // Bulk upsert in chunks (full-history backfills can be years of rows)
+  const rows = [...byDay.entries()].map(([date, vals]) => ({
+    user_id: userId,
+    date,
+    ...vals,
+  }));
   let upserted = 0;
-  for (const [date, vals] of byDay) {
+  for (let i = 0; i < rows.length; i += 500) {
+    const chunk = rows.slice(i, i + 500);
     const { error } = await admin
       .from("oura_daily")
-      .upsert({ user_id: userId, date, ...vals }, { onConflict: "user_id,date" });
-    if (!error) upserted++;
+      .upsert(chunk, { onConflict: "user_id,date" });
+    if (error) throw new Error(`oura_daily upsert failed: ${error.message}`);
+    upserted += chunk.length;
   }
   return { ok: true, days: upserted };
 }

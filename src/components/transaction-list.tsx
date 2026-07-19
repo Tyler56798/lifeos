@@ -34,14 +34,18 @@ function groupCategories(categories: Category[]) {
 export function TransactionList({
   transactions,
   categories,
+  flippingAccounts = [],
 }: {
   transactions: Tx[];
   categories: Category[];
+  flippingAccounts?: { id: string; name: string; value: number }[];
 }) {
   const router = useRouter();
   const [rows, setRows] = useState(transactions);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [splitWays, setSplitWays] = useState<number | null>(null);
+  const [soldPrompt, setSoldPrompt] = useState(false);
+  const [soldItems, setSoldItems] = useState(flippingAccounts);
 
   const unreviewed = rows.filter((t) => !t.reviewed);
   const reviewed = rows.filter((t) => t.reviewed);
@@ -72,6 +76,10 @@ export function TransactionList({
         body: JSON.stringify({ id, budget_category: category }),
       });
       if (res.ok) {
+        const tx = rows.find((t) => t.id === id);
+        if (category === "Flipping income" && tx && tx.amount < 0 && soldItems.length > 0) {
+          setSoldPrompt(true);
+        }
         setRows((r) =>
           r.map((t) => (t.id === id ? { ...t, budget_category: category, reviewed: true } : t))
         );
@@ -80,6 +88,19 @@ export function TransactionList({
       }
     } finally {
       setSavingId(null);
+    }
+  }
+
+  async function markSold(accountId: string) {
+    const res = await fetch("/api/flipping/sold", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account_id: accountId }),
+    });
+    if (res.ok) {
+      setSoldItems((items) => items.filter((i) => i.id !== accountId));
+      setSoldPrompt(false);
+      router.refresh();
     }
   }
 
@@ -211,6 +232,31 @@ export function TransactionList({
 
   return (
     <div className="space-y-6">
+      {soldPrompt && (
+        <div className="rounded-xl border border-emerald-900/60 bg-emerald-950/20 p-4 text-sm">
+          <p className="mb-2 text-emerald-200">
+            Flipping income logged — did you sell one of these items from your flipping inventory?
+            Picking one zeroes its account.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {soldItems.map((i) => (
+              <button
+                key={i.id}
+                onClick={() => markSold(i.id)}
+                className="rounded-lg border border-emerald-800 px-3 py-1.5 text-xs text-emerald-200 hover:border-emerald-600"
+              >
+                {i.name} (${i.value.toFixed(0)})
+              </button>
+            ))}
+            <button
+              onClick={() => setSoldPrompt(false)}
+              className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-400 hover:border-neutral-500"
+            >
+              No — something else
+            </button>
+          </div>
+        </div>
+      )}
       {current && (
         <section className="rounded-xl border border-neutral-700 bg-neutral-950 p-6">
           <div className="mb-4 flex items-center justify-between">
