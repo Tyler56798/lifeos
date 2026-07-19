@@ -66,6 +66,13 @@ export async function POST(request: Request) {
     }
   }
 
+  // Student loan payment: apply the amortization step (month-guarded, so the
+  // cron and this path can't double-apply).
+  if (category === "Student loan payment" && Number(tx.amount) > 0) {
+    const { applyStudentLoanPayment } = await import("@/lib/plaid");
+    await applyStudentLoanPayment(admin, user.id, Number(tx.amount), tx.date);
+  }
+
   // "Parents payback": charges add to the 'Parents owe me' receivable;
   // repayment inflows (or un-marking) subtract. Idempotent via metadata.applied.
   const RECEIVABLE = "Parents payback";

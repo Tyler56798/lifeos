@@ -177,6 +177,12 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
 
     if (freshRows.length) {
       await admin.from("transactions").upsert(freshRows, { onConflict: "plaid_transaction_id" });
+      // Rule-classified loan payments apply the amortization step (month-guarded)
+      for (const row of freshRows) {
+        if (row.budget_category === "Student loan payment" && Number(row.amount) > 0) {
+          await applyStudentLoanPayment(admin, item.user_id, Number(row.amount), row.date);
+        }
+      }
     }
     if (settledRows.length) {
       await admin.from("transactions").upsert(settledRows, { onConflict: "plaid_transaction_id" });
@@ -374,6 +380,59 @@ export async function autoClearReceivables(admin: Admin, userId: string) {
       },
     })
     .eq("id", recv.id);
+}
+
+// Apply a real student-loan payment (e.g. a UAS transaction) to the formula
+// loan: balance -= (payment - interest). Guarded by metadata.last_applied so
+// the monthly cron and the transaction path never double-apply.
+export async function applyStudentLoanPayment(
+  admin: Admin,
+  userId: string,
+  paymentAmount: number,
+  txDate: string
+) {
+  const { data: loan } = await admin
+    .from("accounts")
+    .select("id, name, current_value, metadata")
+    .eq("user_id", userId)
+    .eq("source", "formula")
+    .maybeSingle();
+  if (!loan) return { skipped: "no formula loan account" };
+
+  const meta = (loan.metadata ?? {}) as {
+    apr?: number;
+    last_applied?: string | null;
+  } & Record<string, unknown>;
+  const month = txDate.slice(0, 7);
+  if (meta.last_applied === month) {
+    return { skipped: `already applied for ${month}` };
+  }
+  if (!meta.apr) return { skipped: "loan missing apr" };
+
+  const balance = Number(loan.current_value);
+  const interest = balance * (meta.apr / 12);
+  const principal = paymentAmount - interest;
+  const newBalance = Math.max(0, Number((balance - principal).toFixed(2)));
+
+  await admin
+    .from("accounts")
+    .update({
+      current_value: newBalance,
+      last_updated: new Date().toISOString(),
+      metadata: { ...meta, last_applied: month },
+    })
+    .eq("id", loan.id);
+  await admin
+    .from("account_snapshots")
+    .insert({ user_id: userId, account_id: loan.id, value: newBalance });
+  return {
+    ok: true,
+    month,
+    payment: paymentAmount,
+    interest: Number(interest.toFixed(2)),
+    principal_paid: Number(principal.toFixed(2)),
+    new_balance: newBalance,
+  };
 }
 
 export async function syncAllItems(admin: Admin, userId: string) {

@@ -5,6 +5,7 @@ import { SignOutButton } from "@/components/sign-out-button";
 import { ChatPanel } from "@/components/chat-panel";
 import { PlaidLinkButton, SyncButton } from "@/components/plaid-link-button";
 import { ReceivableNotice } from "@/components/receivable-notice";
+import { NetWorthChart, MonthlyBars } from "@/components/charts";
 import { netWorthTotals, isStale, usd, type Account } from "@/lib/finance";
 
 export const dynamic = "force-dynamic";
@@ -65,11 +66,10 @@ export default async function DashboardPage() {
       .select("amount, budget_category")
       .gte("date", monthStart)
       .gt("amount", 0),
-    supabase.from("income_events").select("amount").gte("date", monthStart),
+    supabase.from("income_events").select("amount, date"),
     supabase
       .from("net_worth_snapshots")
       .select("net_worth, captured_at")
-      .gte("captured_at", monthStart)
       .order("captured_at"),
     supabase
       .from("plaid_items")
@@ -81,7 +81,11 @@ export default async function DashboardPage() {
       .eq("reviewed", false),
   ]);
 
-  const incomeMTD = (monthIncome ?? []).reduce((s, r) => s + Number(r.amount), 0);
+  const allIncome = monthIncome ?? [];
+  const allSnaps = monthSnaps ?? [];
+  const incomeMTD = allIncome
+    .filter((r) => r.date >= monthStart)
+    .reduce((s, r) => s + Number(r.amount), 0);
   // Only behavior='expense' categories count toward spending; transfers,
   // passthroughs (rent received, friends payback), business, and refunds don't.
   const expenseCategories = new Set(
@@ -104,10 +108,76 @@ export default async function DashboardPage() {
     .filter((b) => b.behavior === "fixed")
     .reduce((s, b) => s + Number(b.monthly_limit ?? 0), 0);
   const expensesMTD = variableSpend + fixedSpend;
+  const thisMonthSnaps = allSnaps.filter((s) => String(s.captured_at) >= monthStart);
   const nwChangeMTD =
-    monthSnaps && monthSnaps.length >= 2
-      ? Number(monthSnaps[monthSnaps.length - 1].net_worth) - Number(monthSnaps[0].net_worth)
+    thisMonthSnaps.length >= 2
+      ? Number(thisMonthSnaps[thisMonthSnaps.length - 1].net_worth) -
+        Number(thisMonthSnaps[0].net_worth)
       : null;
+
+  // ---- Chart datasets ----
+  // One point per day (last snapshot of the day)
+  const byDay = new Map<string, number>();
+  for (const s of allSnaps) {
+    byDay.set(String(s.captured_at).slice(0, 10), Number(s.net_worth));
+  }
+  const dayKeys = [...byDay.keys()].sort();
+  const spanDays =
+    dayKeys.length >= 2
+      ? (new Date(dayKeys[dayKeys.length - 1]).getTime() - new Date(dayKeys[0]).getTime()) / 86400000
+      : 0;
+  const fmtDay = (d: string) =>
+    new Date(d + "T12:00:00").toLocaleDateString("en-US", spanDays > 200
+      ? { month: "short", year: "2-digit" }
+      : { month: "short", day: "numeric" });
+  const nwPoints = dayKeys.map((d) => ({ date: fmtDay(d), netWorth: byDay.get(d)! }));
+
+  // Linear projection toward the $100k goal (last 90 daily points)
+  const GOAL_VALUE = 100000;
+  const GOAL_DATE = "May 31, 2027";
+  let projection: { date: string; onTrack: boolean } | null = null;
+  {
+    const recent = dayKeys.slice(-90);
+    if (recent.length >= 5) {
+      const xs = recent.map((d) => new Date(d).getTime() / 86400000);
+      const ys = recent.map((d) => byDay.get(d)!);
+      const n = xs.length;
+      const mx = xs.reduce((a, b) => a + b, 0) / n;
+      const my = ys.reduce((a, b) => a + b, 0) / n;
+      const slope =
+        xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0) /
+        (xs.reduce((s, x) => s + (x - mx) ** 2, 0) || 1);
+      if (slope > 0.01) {
+        const daysToGoal = (GOAL_VALUE - ys[n - 1]) / slope;
+        const eta = new Date((xs[n - 1] + daysToGoal) * 86400000);
+        projection = {
+          date: eta.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }),
+          onTrack: eta.getTime() <= new Date("2027-05-31").getTime(),
+        };
+      }
+    }
+  }
+
+  // Monthly bars: income vs $10k, and month-over-month net-worth change
+  const incomeByMonth = new Map<string, number>();
+  for (const r of allIncome) {
+    const m = String(r.date).slice(0, 7);
+    incomeByMonth.set(m, (incomeByMonth.get(m) ?? 0) + Number(r.amount));
+  }
+  const fmtMonth = (m: string) =>
+    new Date(m + "-15T12:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+  const incomeBars = [...incomeByMonth.entries()]
+    .sort()
+    .slice(-12)
+    .map(([m, v]) => ({ month: fmtMonth(m), value: v }));
+
+  const monthEnd = new Map<string, number>();
+  for (const d of dayKeys) monthEnd.set(d.slice(0, 7), byDay.get(d)!);
+  const monthKeys = [...monthEnd.keys()].sort();
+  const nwChangeBars = monthKeys
+    .slice(1)
+    .map((m, i) => ({ month: fmtMonth(m), value: monthEnd.get(m)! - monthEnd.get(monthKeys[i])! }))
+    .slice(-12);
 
   // Parents receivable: itemized breakdown + pending repayment confirmation
   const receivable = (accounts ?? []).find((a) => a.name === "Parents owe me");
@@ -158,11 +228,37 @@ export default async function DashboardPage() {
             liabilities · goal $100,000 by May 2027
           </p>
 
+          <div className="mt-5">
+            <NetWorthChart
+              points={nwPoints}
+              goalValue={GOAL_VALUE}
+              goalDate={GOAL_DATE}
+              projection={projection}
+            />
+          </div>
+
           <div className="mt-5 grid gap-6 sm:grid-cols-2">
             <AccountGroup title="Assets" accounts={assets} />
             <AccountGroup title="Liabilities" accounts={liabilities} />
           </div>
         </section>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+            <h2 className="mb-3 text-sm font-medium">Income by month · goal $10k</h2>
+            <MonthlyBars data={incomeBars} target={10000} valueLabel="Income" />
+          </section>
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+            <h2 className="mb-3 text-sm font-medium">Net worth change by month</h2>
+            {nwChangeBars.length ? (
+              <MonthlyBars data={nwChangeBars} target={null} valueLabel="Change" />
+            ) : (
+              <p className="text-xs text-neutral-500">
+                Needs two months of snapshots — historical import fills this instantly.
+              </p>
+            )}
+          </section>
+        </div>
 
         <section className="grid gap-4 sm:grid-cols-3">
           <MetricCard
