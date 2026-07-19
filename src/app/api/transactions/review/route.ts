@@ -66,5 +66,47 @@ export async function POST(request: Request) {
     }
   }
 
+  // "Parents payback": charges add to the 'Parents owe me' receivable;
+  // repayment inflows (or un-marking) subtract. Idempotent via metadata.applied.
+  const RECEIVABLE = "Parents payback";
+  const { data: recv } = await admin
+    .from("accounts")
+    .select("id, current_value, metadata")
+    .eq("user_id", user.id)
+    .eq("name", "Parents owe me")
+    .maybeSingle();
+  if (recv) {
+    const meta = (recv.metadata ?? {}) as { applied?: string[] } & Record<string, unknown>;
+    const applied = new Set(meta.applied ?? []);
+    const txKey = tx.plaid_transaction_id;
+    const amt = Number(tx.amount);
+    let newValue: number | null = null;
+
+    if (category === RECEIVABLE && amt > 0 && !applied.has(txKey)) {
+      applied.add(txKey);
+      newValue = Number(recv.current_value) + amt;
+    } else if (category !== RECEIVABLE && applied.has(txKey)) {
+      applied.delete(txKey);
+      newValue = Math.max(0, Number(recv.current_value) - amt);
+    } else if (category === RECEIVABLE && amt < 0) {
+      // Their Zelle marked manually as payback — treat as repayment
+      newValue = Math.max(0, Number(recv.current_value) - Math.abs(amt));
+    }
+
+    if (newValue !== null) {
+      await admin
+        .from("accounts")
+        .update({
+          current_value: newValue,
+          last_updated: new Date().toISOString(),
+          metadata: { ...meta, applied: [...applied] },
+        })
+        .eq("id", recv.id);
+      await admin
+        .from("account_snapshots")
+        .insert({ user_id: user.id, account_id: recv.id, value: newValue });
+    }
+  }
+
   return NextResponse.json({ ok: true });
 }

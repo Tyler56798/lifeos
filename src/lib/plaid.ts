@@ -321,6 +321,55 @@ export async function autoClearEarmarks(admin: Admin, userId: string) {
   }
 }
 
+// Clear the 'Parents owe me' receivable when their repayment Zelle arrives.
+// They round up or down, so match within ±$15 of the amount owed.
+export async function autoClearReceivables(admin: Admin, userId: string) {
+  const { data: recv } = await admin
+    .from("accounts")
+    .select("id, current_value, metadata, last_updated")
+    .eq("user_id", userId)
+    .eq("name", "Parents owe me")
+    .gt("current_value", 0)
+    .maybeSingle();
+  if (!recv) return;
+
+  const owed = Number(recv.current_value);
+  const meta = (recv.metadata ?? {}) as { cleared_txs?: string[] } & Record<string, unknown>;
+  const clearedTxs = new Set(meta.cleared_txs ?? []);
+  const since = new Date(new Date(recv.last_updated).getTime() - 3 * 86400000)
+    .toISOString()
+    .slice(0, 10);
+
+  const { data: inflows } = await admin
+    .from("transactions")
+    .select("id, plaid_transaction_id, name, merchant, amount, date")
+    .eq("user_id", userId)
+    .lt("amount", 0)
+    .gte("date", since);
+  const match = (inflows ?? []).find(
+    (t) =>
+      /zelle/i.test(`${t.name ?? ""} ${t.merchant ?? ""}`) &&
+      Math.abs(Math.abs(Number(t.amount)) - owed) <= 15 &&
+      !clearedTxs.has(t.plaid_transaction_id)
+  );
+  if (!match) return;
+
+  clearedTxs.add(match.plaid_transaction_id);
+  await admin
+    .from("accounts")
+    .update({
+      current_value: 0,
+      last_updated: new Date().toISOString(),
+      metadata: { ...meta, applied: [], cleared_txs: [...clearedTxs] },
+    })
+    .eq("id", recv.id);
+  await admin.from("account_snapshots").insert({ user_id: userId, account_id: recv.id, value: 0 });
+  await admin
+    .from("transactions")
+    .update({ budget_category: "Parents payback", reviewed: true })
+    .eq("id", match.id);
+}
+
 export async function syncAllItems(admin: Admin, userId: string) {
   const { data: items } = await admin
     .from("plaid_items")
@@ -341,5 +390,6 @@ export async function syncAllItems(admin: Admin, userId: string) {
     }
   }
   await autoClearEarmarks(admin, userId);
+  await autoClearReceivables(admin, userId);
   return results;
 }
