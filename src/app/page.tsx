@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { SignOutButton } from "@/components/sign-out-button";
@@ -30,6 +31,7 @@ export default async function DashboardPage() {
     { data: monthIncome },
     { data: monthSnaps },
     { data: plaidItems },
+    { count: unreviewedCount },
   ] = await Promise.all([
     supabase
       .from("accounts")
@@ -53,7 +55,10 @@ export default async function DashboardPage() {
       .select("id, role, content")
       .order("created_at", { ascending: false })
       .limit(30),
-    supabase.from("budgets").select("category, monthly_limit").order("monthly_limit", { ascending: false }),
+    supabase
+      .from("budgets")
+      .select("category, monthly_limit, is_fixed")
+      .order("monthly_limit", { ascending: false }),
     supabase
       .from("transactions")
       .select("amount, budget_category")
@@ -69,20 +74,33 @@ export default async function DashboardPage() {
       .from("plaid_items")
       .select("id, institution_name, last_synced")
       .order("institution_name"),
+    supabase
+      .from("transactions")
+      .select("id", { count: "exact", head: true })
+      .eq("reviewed", false),
   ]);
 
   const incomeMTD = (monthIncome ?? []).reduce((s, r) => s + Number(r.amount), 0);
+  const fixedCategories = new Set(
+    (budgets ?? []).filter((b) => b.is_fixed).map((b) => b.category)
+  );
   const spendByCategory = new Map<string, number>();
-  let expensesMTD = 0;
+  let variableSpend = 0;
   for (const t of monthTx ?? []) {
-    if (t.budget_category) {
+    if (t.budget_category && !fixedCategories.has(t.budget_category)) {
       spendByCategory.set(
         t.budget_category,
         (spendByCategory.get(t.budget_category) ?? 0) + Number(t.amount)
       );
-      expensesMTD += Number(t.amount);
+      variableSpend += Number(t.amount);
     }
   }
+  // Fixed budgets (rent) count as their flat monthly amount, never from
+  // transactions — the owner fronts the full check and is repaid.
+  const fixedSpend = (budgets ?? [])
+    .filter((b) => b.is_fixed)
+    .reduce((s, b) => s + Number(b.monthly_limit), 0);
+  const expensesMTD = variableSpend + fixedSpend;
   const nwChangeMTD =
     monthSnaps && monthSnaps.length >= 2
       ? Number(monthSnaps[monthSnaps.length - 1].net_worth) - Number(monthSnaps[0].net_worth)
@@ -176,11 +194,34 @@ export default async function DashboardPage() {
         </section>
 
         <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
-          <h2 className="mb-3 text-sm font-medium">Budgets · this month</h2>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-medium">Budgets · this month</h2>
+            <Link
+              href="/transactions"
+              className="text-xs text-neutral-400 underline-offset-2 hover:text-neutral-200 hover:underline"
+            >
+              {unreviewedCount
+                ? `Review ${unreviewedCount} transaction${unreviewedCount === 1 ? "" : "s"} →`
+                : "All transactions →"}
+            </Link>
+          </div>
           <div className="space-y-3">
             {(budgets ?? []).map((b) => {
-              const spent = spendByCategory.get(b.category) ?? 0;
               const limit = Number(b.monthly_limit);
+              if (b.is_fixed) {
+                return (
+                  <div key={b.category} className="flex items-baseline justify-between text-sm">
+                    <span>{b.category}</span>
+                    <span className="text-neutral-400">
+                      {usd.format(limit)}/mo{" "}
+                      <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-neutral-400">
+                        fixed
+                      </span>
+                    </span>
+                  </div>
+                );
+              }
+              const spent = spendByCategory.get(b.category) ?? 0;
               const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
               const over = spent > limit;
               return (

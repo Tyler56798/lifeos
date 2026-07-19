@@ -58,7 +58,7 @@ export async function syncItemBalances(admin: Admin, item: PlaidItemRow) {
     // Liabilities report positive balances; store the absolute owed amount.
     const value = Math.abs(acct.balances.current ?? 0);
     const name = `${item.institution_name ?? "Bank"}: ${acct.name}`;
-    await admin.from("accounts").upsert(
+    const { error } = await admin.from("accounts").upsert(
       {
         user_id: item.user_id,
         name,
@@ -72,6 +72,9 @@ export async function syncItemBalances(admin: Admin, item: PlaidItemRow) {
       },
       { onConflict: "plaid_account_id" }
     );
+    if (error) {
+      throw new Error(`Balance write failed for ${name}: ${error.message}`);
+    }
   }
   return data.accounts.length;
 }
@@ -113,6 +116,25 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
     if (upsertRows.length) {
       await admin.from("transactions").upsert(upsertRows, { onConflict: "plaid_transaction_id" });
       added += data.added.length;
+    }
+
+    // Auto-log the parental allowance: incoming Zelle of ~$2,166 (Plaid
+    // reports inflows as negative amounts). Deduped on the transaction id.
+    for (const t of data.added) {
+      const label = `${t.name ?? ""} ${t.merchant_name ?? ""}`.toLowerCase();
+      const inflow = -t.amount; // positive when money came in
+      if (label.includes("zelle") && Math.abs(inflow - 2166) < 1) {
+        await admin.from("income_events").upsert(
+          {
+            user_id: item.user_id,
+            date: t.date,
+            amount: inflow,
+            source: "allowance (auto-detected Zelle)",
+            plaid_transaction_id: t.transaction_id,
+          },
+          { onConflict: "plaid_transaction_id", ignoreDuplicates: true }
+        );
+      }
     }
     if (data.removed.length) {
       await admin
