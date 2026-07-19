@@ -1,0 +1,280 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { netWorthTotals } from "@/lib/finance";
+
+export const maxDuration = 60;
+
+const MODEL = process.env.CLAUDE_MODEL ?? "claude-fable-5";
+const MAX_TOOL_ROUNDS = 5;
+
+const tools: Anthropic.Tool[] = [
+  {
+    name: "update_manual_account",
+    description:
+      "Set the current value of a manual account (boat, cash, flipping items, etc.). " +
+      "Use the account_id from the account list in the system prompt. " +
+      "Selling something means setting its account to 0 (or the remaining value).",
+    input_schema: {
+      type: "object",
+      properties: {
+        account_id: { type: "string", description: "UUID of the account to update" },
+        new_value: { type: "number", description: "New current value in dollars" },
+        note: { type: "string", description: "Optional note about why the value changed" },
+      },
+      required: ["account_id", "new_value"],
+    },
+  },
+  {
+    name: "create_task",
+    description:
+      "Create a to-do task. Tasks should carry the reason the user gave for doing them.",
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        reason: { type: "string", description: "Why this task matters, in the user's words" },
+        priority: { type: "string", enum: ["high", "med", "low"] },
+        deadline: {
+          type: "string",
+          description: "ISO 8601 datetime if the user gave one (interpret in America/New_York)",
+        },
+      },
+      required: ["title", "priority"],
+    },
+  },
+  {
+    name: "add_feature_request",
+    description: "Record an idea for a new feature of this app (the LifeOS dashboard itself).",
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        detail: { type: "string" },
+        priority: { type: "string", enum: ["high", "med", "low"] },
+      },
+      required: ["title"],
+    },
+  },
+];
+
+type Admin = ReturnType<typeof createAdminClient>;
+
+async function runTool(
+  admin: Admin,
+  userId: string,
+  name: string,
+  input: Record<string, unknown>
+): Promise<string> {
+  if (name === "update_manual_account") {
+    const accountId = String(input.account_id ?? "");
+    const newValue = Number(input.new_value);
+    if (!accountId || !Number.isFinite(newValue)) {
+      return JSON.stringify({ error: "account_id and numeric new_value are required" });
+    }
+    const { data: account, error: findErr } = await admin
+      .from("accounts")
+      .select("id, name, source, current_value")
+      .eq("user_id", userId)
+      .eq("id", accountId)
+      .single();
+    if (findErr || !account) return JSON.stringify({ error: "Account not found" });
+    if (account.source !== "manual") {
+      return JSON.stringify({
+        error: `Account "${account.name}" is ${account.source}-sourced and cannot be set manually`,
+      });
+    }
+    const { error: updateErr } = await admin
+      .from("accounts")
+      .update({ current_value: newValue, last_updated: new Date().toISOString() })
+      .eq("id", account.id);
+    if (updateErr) return JSON.stringify({ error: updateErr.message });
+    await admin.from("account_snapshots").insert({
+      user_id: userId,
+      account_id: account.id,
+      value: newValue,
+    });
+    const totals = await currentNetWorth(admin, userId);
+    return JSON.stringify({
+      ok: true,
+      account: account.name,
+      previous_value: account.current_value,
+      new_value: newValue,
+      net_worth: totals.netWorth,
+      note: input.note ?? null,
+    });
+  }
+
+  if (name === "create_task") {
+    const { data, error } = await admin
+      .from("tasks")
+      .insert({
+        user_id: userId,
+        title: String(input.title ?? "").slice(0, 500),
+        reason: input.reason ? String(input.reason) : null,
+        priority: ["high", "med", "low"].includes(String(input.priority))
+          ? String(input.priority)
+          : "med",
+        deadline: input.deadline ? new Date(String(input.deadline)).toISOString() : null,
+      })
+      .select("id, title, priority")
+      .single();
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({ ok: true, task: data });
+  }
+
+  if (name === "add_feature_request") {
+    const { data, error } = await admin
+      .from("feature_requests")
+      .insert({
+        user_id: userId,
+        title: String(input.title ?? "").slice(0, 500),
+        detail: input.detail ? String(input.detail) : null,
+        priority: ["high", "med", "low"].includes(String(input.priority))
+          ? String(input.priority)
+          : "med",
+      })
+      .select("id, title")
+      .single();
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({ ok: true, feature_request: data });
+  }
+
+  return JSON.stringify({ error: `Unknown tool: ${name}` });
+}
+
+async function currentNetWorth(admin: Admin, userId: string) {
+  const { data } = await admin
+    .from("accounts")
+    .select("type, current_value")
+    .eq("user_id", userId);
+  return netWorthTotals(data ?? []);
+}
+
+export async function POST(request: Request) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const allowedEmail = process.env.ALLOWED_EMAIL?.toLowerCase();
+  if (!user || user.email?.toLowerCase() !== allowedEmail) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return NextResponse.json(
+      { error: "ANTHROPIC_API_KEY is not set — add it to .env.local" },
+      { status: 500 }
+    );
+  }
+
+  const body = await request.json().catch(() => null);
+  const message = typeof body?.message === "string" ? body.message.trim() : "";
+  if (!message || message.length > 4000) {
+    return NextResponse.json({ error: "message is required (max 4000 chars)" }, { status: 400 });
+  }
+
+  const admin = createAdminClient();
+  await admin.from("chat_messages").insert({ user_id: user.id, role: "user", content: message });
+
+  const { data: accounts } = await admin
+    .from("accounts")
+    .select("id, name, type, source, current_value, last_updated")
+    .eq("user_id", user.id)
+    .order("type");
+  const { data: openTasks } = await admin
+    .from("tasks")
+    .select("id, title, priority, status, deadline")
+    .eq("user_id", user.id)
+    .neq("status", "done")
+    .order("created_at", { ascending: false })
+    .limit(20);
+  const totals = netWorthTotals(accounts ?? []);
+
+  const today = new Date().toLocaleString("en-US", {
+    timeZone: "America/New_York",
+    dateStyle: "full",
+    timeStyle: "short",
+  });
+
+  const system = `You are the router for LifeOS, the owner's private life dashboard (money, health, accountability). The owner talks to you, usually by voice dictation, and you record what they said using tools, then confirm briefly.
+
+Current date/time (America/New_York): ${today}
+
+Net worth right now: assets ${totals.totalAssets.toFixed(2)} − liabilities ${totals.totalLiabilities.toFixed(2)} = ${totals.netWorth.toFixed(2)}
+
+Accounts (id | name | type | source | current value | last updated):
+${(accounts ?? [])
+  .map(
+    (a) =>
+      `${a.id} | ${a.name} | ${a.type} | ${a.source} | $${Number(a.current_value).toFixed(2)} | ${a.last_updated}`
+  )
+  .join("\n")}
+
+Open tasks (id | title | priority | deadline):
+${(openTasks ?? [])
+  .map((t) => `${t.id} | ${t.title} | ${t.priority} | ${t.deadline ?? "none"}`)
+  .join("\n") || "(none)"}
+
+Rules:
+- Voice dictation garbles words; interpret generously against the account and task names above.
+- Only manual accounts can be updated by voice. Plaid/formula/KBB accounts update themselves.
+- After acting, reply with a one- or two-sentence confirmation including the new net worth when an account changed.
+- Ask for clarification only when a value or target is genuinely ambiguous.
+- If the request needs a capability that doesn't exist yet (health logging, Plaid, etc.), say it's coming in a later phase and offer to file it as a feature request.`;
+
+  const anthropic = new Anthropic();
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: message }];
+  let reply = "";
+
+  try {
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      const response = await anthropic.messages.create({
+        model: MODEL,
+        max_tokens: 1024,
+        system,
+        tools,
+        messages,
+      });
+
+      if (response.stop_reason === "refusal") {
+        reply = "I can't help with that request.";
+        break;
+      }
+
+      const textParts = response.content
+        .filter((b): b is Anthropic.TextBlock => b.type === "text")
+        .map((b) => b.text);
+      const toolUses = response.content.filter(
+        (b): b is Anthropic.ToolUseBlock => b.type === "tool_use"
+      );
+
+      if (response.stop_reason !== "tool_use" || toolUses.length === 0) {
+        reply = textParts.join("\n").trim();
+        break;
+      }
+
+      messages.push({ role: "assistant", content: response.content });
+      const results: Anthropic.ToolResultBlockParam[] = [];
+      for (const toolUse of toolUses) {
+        const result = await runTool(
+          admin,
+          user.id,
+          toolUse.name,
+          toolUse.input as Record<string, unknown>
+        );
+        results.push({ type: "tool_result", tool_use_id: toolUse.id, content: result });
+      }
+      messages.push({ role: "user", content: results });
+    }
+  } catch (err) {
+    const detail = err instanceof Anthropic.APIError ? err.message : "Claude request failed";
+    return NextResponse.json({ error: detail }, { status: 502 });
+  }
+
+  if (!reply) reply = "Done.";
+  await admin.from("chat_messages").insert({ user_id: user.id, role: "assistant", content: reply });
+
+  const finalTotals = await currentNetWorth(admin, user.id);
+  return NextResponse.json({ reply, netWorth: finalTotals.netWorth });
+}
