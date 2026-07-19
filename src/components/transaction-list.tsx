@@ -20,12 +20,23 @@ type Tx = {
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const NONE = "__none__";
 
+type Category = { category: string; behavior: string };
+
+function groupCategories(categories: Category[]) {
+  const income = categories.filter((c) => c.behavior === "income").map((c) => c.category);
+  const expense = categories
+    .filter((c) => c.behavior === "expense" || c.behavior === "fixed")
+    .map((c) => c.category);
+  const other = categories.filter((c) => c.behavior === "excluded").map((c) => c.category);
+  return { income, expense, other };
+}
+
 export function TransactionList({
   transactions,
   categories,
 }: {
   transactions: Tx[];
-  categories: string[];
+  categories: Category[];
 }) {
   const router = useRouter();
   const [rows, setRows] = useState(transactions);
@@ -93,11 +104,27 @@ export function TransactionList({
           className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs"
         >
           <option value={NONE}>Other / none</option>
-          {categories.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
+          <optgroup label="Income">
+            {groupCategories(categories).income.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Expenses">
+            {groupCategories(categories).expense.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Other">
+            {groupCategories(categories).other.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </optgroup>
         </select>
         {needsReview ? (
           <button
@@ -137,6 +164,28 @@ export function TransactionList({
   const current = unreviewed[0];
   const total = transactions.filter((t) => !t.reviewed).length;
   const done = total - unreviewed.length;
+  const groups = groupCategories(categories);
+
+  function CategoryButton({ c, accent }: { c: string; accent?: "income" }) {
+    if (!current) return null;
+    const selected = current.budget_category === c;
+    return (
+      <button
+        onClick={() => save(current.id, c)}
+        disabled={savingId === current.id}
+        className={`rounded-lg px-3 py-2 text-sm transition-colors disabled:opacity-40 ${
+          selected
+            ? "bg-white font-medium text-black"
+            : accent === "income"
+              ? "border border-emerald-900 text-emerald-300 hover:border-emerald-700 hover:text-emerald-200"
+              : "border border-neutral-700 text-neutral-300 hover:border-neutral-500 hover:text-white"
+        }`}
+      >
+        {c}
+        {selected && " ✓"}
+      </button>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -169,22 +218,41 @@ export function TransactionList({
             {current.plaid_category && ` · Plaid: ${current.plaid_category.replaceAll("_", " ").toLowerCase()}`}
           </p>
 
-          <div className="flex flex-wrap gap-2">
-            {categories.map((c) => (
-              <button
-                key={c}
-                onClick={() => save(current.id, c)}
-                disabled={savingId === current.id}
-                className={`rounded-lg px-3 py-2 text-sm transition-colors disabled:opacity-40 ${
-                  current.budget_category === c
-                    ? "bg-white font-medium text-black"
-                    : "border border-neutral-700 text-neutral-300 hover:border-neutral-500 hover:text-white"
-                }`}
-              >
-                {c}
-                {current.budget_category === c && " ✓"}
-              </button>
-            ))}
+          <div className="space-y-3">
+            {current.amount < 0 && (
+              <div>
+                <p className="mb-1.5 text-[11px] uppercase tracking-wider text-emerald-500">
+                  Income
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {groups.income.map((c) => (
+                    <CategoryButton key={c} c={c} accent="income" />
+                  ))}
+                </div>
+              </div>
+            )}
+            <div>
+              <p className="mb-1.5 text-[11px] uppercase tracking-wider text-neutral-500">
+                Expenses
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {groups.expense.map((c) => (
+                  <CategoryButton key={c} c={c} />
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="mb-1.5 text-[11px] uppercase tracking-wider text-neutral-500">
+                Other
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {groups.other.map((c) => (
+                  <CategoryButton key={c} c={c} />
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               onClick={() => save(current.id, null)}
               disabled={savingId === current.id}

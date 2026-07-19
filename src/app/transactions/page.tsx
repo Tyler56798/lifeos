@@ -20,12 +20,15 @@ export default async function TransactionsPage() {
       .order("date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(150),
-    supabase.from("budgets").select("category").order("category"),
+    supabase.from("budgets").select("category, behavior").order("category"),
     supabase.from("accounts").select("id, name").eq("source", "plaid"),
   ]);
 
   const accountNames = Object.fromEntries((accounts ?? []).map((a) => [a.id, a.name]));
-  const categories = (budgets ?? []).map((b) => b.category);
+  const categories = (budgets ?? []).map((b) => ({
+    category: b.category as string,
+    behavior: b.behavior as string,
+  }));
 
   return (
     <div className="flex min-h-dvh flex-col">
