@@ -37,6 +37,11 @@ export function budgetCategoryFor(plaidPrimary: string | null | undefined): stri
   return BUDGET_MAP[plaidPrimary] ?? null;
 }
 
+// The app tracks transactions from this date; anything earlier (Plaid's
+// initial ~90-day history pull, late-settling old charges) is ignored.
+// Prior months come from the owner's historical net-worth import.
+export const TRACKING_START = "2026-07-01";
+
 const TRANSFER_NAME_RE =
   /payment thank you|mobile payment|autopay|e-?payment|online payment|ach pmt/i;
 
@@ -126,7 +131,9 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
       count: 500,
     });
 
-    const incoming = [...data.added, ...data.modified];
+    const incoming = [...data.added, ...data.modified].filter(
+      (t) => t.date >= TRACKING_START
+    );
 
     // Never clobber a category the owner already reviewed (modified txs
     // re-arrive from Plaid when they settle).
@@ -192,6 +199,7 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
     // Auto-log the parental allowance: incoming Zelle of ~$2,166 (Plaid
     // reports inflows as negative amounts). Deduped on the transaction id.
     for (const t of data.added) {
+      if (t.date < TRACKING_START) continue;
       const label = `${t.name ?? ""} ${t.merchant_name ?? ""}`.toLowerCase();
       const inflow = -t.amount; // positive when money came in
       if (label.includes("zelle") && Math.abs(inflow - 2166) < 1) {

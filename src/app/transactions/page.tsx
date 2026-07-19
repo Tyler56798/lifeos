@@ -17,6 +17,7 @@ export default async function TransactionsPage() {
     supabase
       .from("transactions")
       .select("id, date, name, merchant, amount, plaid_category, budget_category, reviewed, pending, refund_status, account_id")
+      .gte("date", "2026-07-01")
       .order("date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(150),
