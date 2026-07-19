@@ -14,10 +14,10 @@ import {
 } from "recharts";
 
 // Palette validated against the #0a0a0a surface (dataviz six-checks):
-const SERIES = "#3987e5"; // blue — data
+const SERIES = "#2a78d6"; // blue — data (light-surface step)
 const TARGET = "#c98500"; // amber — goal/target reference
-const GRID = "#262626";
-const INK_MUTED = "#737373";
+const GRID = "#ececec";
+const INK_MUTED = "#9aa0a6";
 
 const usd = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -31,11 +31,11 @@ function compactUsd(v: number) {
 }
 
 const tooltipStyle = {
-  backgroundColor: "#171717",
-  border: "1px solid #404040",
+  backgroundColor: "#ffffff",
+  border: "1px solid #e2e2e2",
   borderRadius: 8,
   fontSize: 12,
-  color: "#ededed",
+  color: "#17181a",
 };
 
 export function NetWorthChart({
@@ -203,16 +203,16 @@ function NoteTooltip({
   return (
     <div
       style={{
-        backgroundColor: "#171717",
-        border: "1px solid #404040",
+        backgroundColor: "#ffffff",
+        border: "1px solid #e2e2e2",
         borderRadius: 8,
         fontSize: 12,
-        color: "#ededed",
+        color: "#17181a",
         padding: "8px 10px",
         maxWidth: 260,
       }}
     >
-      <p style={{ color: "#a3a3a3", marginBottom: 4 }}>{label}</p>
+      <p style={{ color: "#9aa0a6", marginBottom: 4 }}>{label}</p>
       {entries.map((p, i) => (
         <p key={i}>
           {SERIES_LABELS[String(p.dataKey)] ?? seriesLabel ?? p.dataKey}:{" "}
@@ -221,7 +221,7 @@ function NoteTooltip({
         </p>
       ))}
       {note && (
-        <p style={{ marginTop: 4, fontStyle: "italic", color: "#d4b483" }}>&ldquo;{note}&rdquo;</p>
+        <p style={{ marginTop: 4, fontStyle: "italic", color: "#b8763a" }}>&ldquo;{note}&rdquo;</p>
       )}
     </div>
   );
@@ -334,7 +334,7 @@ export function BodyFatChart({
 // Body composition: lean mass + fat mass in lb. Dashed = estimated from
 // weight (lean assumed constant since last DEXA); dots = verified DEXA values.
 const LEAN = SERIES; // blue
-const FAT = "#199e70"; // green (validated with blue on the dark surface)
+const FAT = "#008300"; // green (light-surface step)
 
 export function BodyCompChart({
   points,
@@ -431,7 +431,7 @@ export function MonthlyBars({
           />
           <Tooltip
             contentStyle={tooltipStyle}
-            cursor={{ fill: "#ffffff10" }}
+            cursor={{ fill: "#00000008" }}
             formatter={(value) => [usd.format(Number(value)), valueLabel]}
           />
           {target != null && (

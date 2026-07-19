@@ -35,7 +35,7 @@ export function ReceivableNotice({
   }
 
   return (
-    <div className="rounded-lg border border-amber-900/60 bg-amber-950/30 p-3 text-sm text-amber-200">
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
       <p className="mb-2">
         A Zelle of <strong>{usd.format(amount)}</strong> from &ldquo;{label}&rdquo; arrived on{" "}
         {date} — looks like the repayment for the {usd.format(owed)} owed. Mark it off?
@@ -44,14 +44,14 @@ export function ReceivableNotice({
         <button
           onClick={() => decide("approve")}
           disabled={busy}
-          className="rounded-md bg-white px-3 py-1.5 text-xs font-medium text-black hover:opacity-90 disabled:opacity-40"
+          className="rounded-md bg-[#ee5f33] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-40"
         >
           ✓ Approve mark-off
         </button>
         <button
           onClick={() => decide("dismiss")}
           disabled={busy}
-          className="rounded-md border border-neutral-600 px-3 py-1.5 text-xs text-neutral-300 hover:border-neutral-400 disabled:opacity-40"
+          className="rounded-md border border-[#c5c9cd] px-3 py-1.5 text-xs text-[#3c4043] hover:border-[#9aa0a6] disabled:opacity-40"
         >
           Not this one
         </button>

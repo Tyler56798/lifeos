@@ -70,11 +70,11 @@ export function PlaidLinkButton() {
       <button
         onClick={start}
         disabled={busy}
-        className="rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-40"
+        className="rounded-lg bg-[#ee5f33] px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
       >
         {busy ? "Opening…" : "+ Connect bank"}
       </button>
-      {error && <span className="text-xs text-red-400">{error}</span>}
+      {error && <span className="text-xs text-red-600">{error}</span>}
     </div>
   );
 }
@@ -108,11 +108,11 @@ export function SyncButton() {
       <button
         onClick={sync}
         disabled={busy}
-        className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:border-neutral-500 disabled:opacity-40"
+        className="rounded-lg border border-[#ee5f33] px-3.5 py-2 text-xs font-semibold text-[#ee5f33] disabled:opacity-40"
       >
         {busy ? "Syncing…" : "Sync"}
       </button>
-      {note && <span className="text-xs text-neutral-500">{note}</span>}
+      {note && <span className="text-xs text-[#6b7075]">{note}</span>}
     </div>
   );
 }

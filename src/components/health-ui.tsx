@@ -4,9 +4,9 @@ import { useState } from "react";
 
 // Humanaut-style design tokens (light theme)
 export const HU = {
-  ink: "#17181a",
-  sub: "#6b7075",
-  faint: "#9aa0a6",
+  ink: "#0c0d0e",
+  sub: "#4a4e52",
+  faint: "#8b9095",
   hairline: "#e9e9e9",
   accent: "#ee5f33", // coral orange — chevrons, CTAs
   teal: "#3aa3bd", // in-range result bar
@@ -99,6 +99,44 @@ export function CategoryHeader({ name }: { name: string }) {
         </span>
       </h2>
     </div>
+  );
+}
+
+// Entire category is collapsible from its header (chevron + click), with an
+// optional action slot (upload/connect buttons) that doesn't toggle.
+export function CollapsibleCategory({
+  name,
+  action,
+  defaultOpen = true,
+  children,
+}: {
+  name: string;
+  action?: React.ReactNode;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section>
+      <div className="flex items-end justify-between pt-8">
+        <button onClick={() => setOpen(!open)} className="flex items-baseline gap-2 pb-1 text-left">
+          <h2 className="text-lg">
+            <span style={{ color: HU.faint }}>Category: </span>
+            <span className="font-semibold" style={{ color: HU.ink }}>
+              {name}
+            </span>
+          </h2>
+          <span
+            className="text-sm transition-transform"
+            style={{ color: HU.accent, transform: open ? "rotate(180deg)" : "none" }}
+          >
+            ▾
+          </span>
+        </button>
+        {action && <div className="pb-1">{action}</div>}
+      </div>
+      {open && children}
+    </section>
   );
 }
 

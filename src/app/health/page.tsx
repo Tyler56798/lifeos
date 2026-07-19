@@ -1,14 +1,15 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Poppins } from "next/font/google";
 import { createClient } from "@/lib/supabase/server";
+import { AppShell } from "@/components/app-shell";
+import { getShellData } from "@/lib/shell-data";
+import { canonicalizeMarker } from "@/lib/markers";
 import { HealthUpload } from "@/components/health-upload";
 import { DexaRow } from "@/components/dexa-row";
 import { PanelRow } from "@/components/panel-row";
 import { NutritionReportButton } from "@/components/nutrition-report-button";
 import { OuraBackfillButton } from "@/components/oura-backfill-button";
 import {
-  CategoryHeader,
+  CollapsibleCategory,
   ColumnHeads,
   MetricRow,
   ExpandDetail,
@@ -19,8 +20,6 @@ import { LightTrend } from "@/components/light-trend";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Health Data — LifeOS" };
-
-const poppins = Poppins({ subsets: ["latin"], weight: ["400", "500", "600", "700"] });
 
 function fmtDay(d: string) {
   return new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
@@ -139,19 +138,24 @@ export default async function HealthPage() {
       : [];
     for (const m of markers) {
       if (typeof m.value !== "number" || !m.name) continue;
-      const key = m.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+      // Canonical identity across labs: Platelets = PLATELET COUNT,
+      // Testosterone = TESTOSTERONE TOTAL MS, all free-T variants merge, etc.
+      const { key, label } = canonicalizeMarker(m.name);
       const entry =
         markerMap.get(key) ??
-        ({ label: m.name, unit: m.unit, ref: m.ref_range, latest: m, latestDate: String(p.date), latestNote: p.note ?? null, points: [] } as NonNullable<
+        ({ label, unit: m.unit, ref: m.ref_range, latest: m, latestDate: String(p.date), latestNote: p.note ?? null, points: [] } as NonNullable<
           ReturnType<typeof markerMap.get>
         >);
-      entry.label = m.name;
+      entry.label = label;
       entry.unit = m.unit ?? entry.unit;
       entry.ref = m.ref_range ?? entry.ref;
       entry.latest = m;
       entry.latestDate = String(p.date);
       entry.latestNote = p.note ?? null;
-      entry.points.push({ date: fmtDay(String(p.date)), value: m.value, note: p.note ?? null });
+      // one point per date (duplicate panel uploads collapse)
+      const dateLabel = fmtDay(String(p.date));
+      entry.points = entry.points.filter((pt) => pt.date !== dateLabel);
+      entry.points.push({ date: dateLabel, value: m.value, note: p.note ?? null });
       markerMap.set(key, entry);
     }
   }
@@ -205,37 +209,12 @@ export default async function HealthPage() {
   }
 
   const latestReport = reports?.[0];
-  const bodyStyles = { background: "#ffffff", color: HU.ink };
+  const shell = await getShellData(supabase);
 
   return (
-    <div className={`${poppins.className} min-h-dvh`} style={bodyStyles}>
-      <header
-        className="flex items-center justify-between px-6 py-4"
-        style={{ borderBottom: `1px solid ${HU.hairline}` }}
-      >
-        <div className="flex items-baseline gap-5">
-          <Link href="/" className="text-lg font-semibold tracking-tight">
-            ✚ LifeOS
-          </Link>
-          <nav className="flex gap-4 text-xs" style={{ color: HU.sub }}>
-            <Link href="/" className="hover:opacity-70">Dashboard</Link>
-            <Link href="/transactions" className="hover:opacity-70">Transactions</Link>
-            <span className="rounded-full px-2 py-0.5 font-medium text-white" style={{ background: HU.ink }}>
-              Health Data
-            </span>
-          </nav>
-        </div>
-        <Link
-          href="/"
-          className="rounded-lg px-3.5 py-2 text-xs font-semibold text-white"
-          style={{ background: HU.accent }}
-        >
-          ⌂ Dashboard
-        </Link>
-      </header>
-
-      <main className="mx-auto w-full max-w-5xl px-6 pb-24 pt-8">
-        <h1 className="text-4xl font-medium tracking-tight">
+    <AppShell active="health" chatMessages={shell.chatMessages} notifications={shell.notifications}>
+      <div className="mx-auto w-full max-w-5xl" style={{ color: HU.ink }}>
+        <h1 className="text-4xl font-medium tracking-tight" style={{ color: HU.ink }}>
           Health Data{" "}
           <span
             className="inline-block -translate-y-1 rounded-full border px-2 text-xl"
@@ -244,7 +223,9 @@ export default async function HealthPage() {
             +
           </span>
         </h1>
-        <p className="mt-2 text-xs font-semibold">View your key health indicators and trends</p>
+        <p className="mt-2 text-xs font-semibold" style={{ color: HU.ink }}>
+          View your key health indicators and trends
+        </p>
 
         {/* ---------- HERO ---------- */}
         <section
@@ -354,7 +335,7 @@ export default async function HealthPage() {
         </section>
 
         {/* ---------- VITALS ---------- */}
-        <CategoryHeader name="Vitals" />
+        <CollapsibleCategory name="Vitals">
         <ColumnHeads />
         <div style={{ borderBottom: `1px solid ${HU.hairline}` }}>
           {latestWeight && (
@@ -434,12 +415,13 @@ export default async function HealthPage() {
             </MetricRow>
           )}
         </div>
+        </CollapsibleCategory>
 
         {/* ---------- OURA ---------- */}
-        <div className="flex items-end justify-between">
-          <CategoryHeader name="Oura" />
-          <div className="pb-1">
-            {ouraConnected ? (
+        <CollapsibleCategory
+          name="Oura"
+          action={
+            ouraConnected ? (
               <OuraBackfillButton />
             ) : (
               <a
@@ -449,9 +431,9 @@ export default async function HealthPage() {
               >
                 Connect Oura →
               </a>
-            )}
-          </div>
-        </div>
+            )
+          }
+        >
         {ouraConnected && lastOura ? (
           <>
             <ColumnHeads />
@@ -508,14 +490,14 @@ export default async function HealthPage() {
             </p>
           )
         )}
+        </CollapsibleCategory>
 
         {/* ---------- BLOOD MARKERS ---------- */}
-        <div className="flex items-end justify-between">
-          <CategoryHeader name="Blood Markers" />
-          <div className="pb-1">
-            <HealthUpload kind="blood" label="+ Upload blood panel PDF" />
-          </div>
-        </div>
+        <CollapsibleCategory
+          name="Blood Markers"
+          defaultOpen={false}
+          action={<HealthUpload kind="blood" label="+ Upload blood panel PDF" />}
+        >
         {markerList.length ? (
           <>
             <ColumnHeads />
@@ -574,14 +556,13 @@ export default async function HealthPage() {
             ))}
           </div>
         )}
+        </CollapsibleCategory>
 
         {/* ---------- BODY COMPOSITION ---------- */}
-        <div className="flex items-end justify-between">
-          <CategoryHeader name="Body Composition (DEXA)" />
-          <div className="pb-1">
-            <HealthUpload kind="dexa" label="+ Upload DEXA PDF" />
-          </div>
-        </div>
+        <CollapsibleCategory
+          name="Body Composition (DEXA)"
+          action={<HealthUpload kind="dexa" label="+ Upload DEXA PDF" />}
+        >
         {latestDexa ? (
           <>
             <ColumnHeads />
@@ -696,14 +677,10 @@ export default async function HealthPage() {
             Upload a DEXA scan to anchor body-fat, lean-mass, and fat-mass tracking.
           </p>
         )}
+        </CollapsibleCategory>
 
         {/* ---------- NUTRITION ---------- */}
-        <div className="flex items-end justify-between">
-          <CategoryHeader name="Nutrition" />
-          <div className="pb-1">
-            <NutritionReportButton />
-          </div>
-        </div>
+        <CollapsibleCategory name="Nutrition" action={<NutritionReportButton />}>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="rounded-xl p-5" style={{ border: `1px solid ${HU.hairline}` }}>
             <p className="mb-3 text-sm font-semibold">Macros · last 7 days</p>
@@ -751,9 +728,10 @@ export default async function HealthPage() {
             )}
           </div>
         </div>
+        </CollapsibleCategory>
 
         {/* ---------- WORKOUTS ---------- */}
-        <CategoryHeader name="Workouts" />
+        <CollapsibleCategory name="Workouts">
         <div className="rounded-xl p-5" style={{ border: `1px solid ${HU.hairline}` }}>
           {recentWorkouts?.length ? (
             <ul className="space-y-1.5 text-sm">
@@ -777,7 +755,8 @@ export default async function HealthPage() {
             </p>
           )}
         </div>
-      </main>
-    </div>
+        </CollapsibleCategory>
+      </div>
+    </AppShell>
   );
 }
