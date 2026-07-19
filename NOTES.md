@@ -73,6 +73,17 @@ Running log per CLAUDE.md. Updated as of 2026-07-19 (Phase 0).
 - Budgets/goals are seeded now but not yet displayed (budgets surface in
   Phase 2, goals chart in Phase 3).
 
+## Monthly money model (owner-confirmed 2026-07-19, Phase 2+)
+
+- **Income** (vs $10k/mo goal): `income_events` only — parental allowance, flipping
+  proceeds, business income. Spending never reduces it.
+- **Expenses**: budget-categorized transaction spend (Plaid). Gas excluded
+  (flipping business expense).
+- **Investment gains/losses**: neither income nor expense. They appear only in
+  **monthly net-worth change**; `NW change − (income − expenses)` ≈ market/valuation
+  movement.
+- Dashboard shows all three monthly: income MTD, expenses MTD, NW change MTD.
+
 ## Incident log
 
 - 2026-07-19: create-next-app's generated `CLAUDE.md` briefly overwrote the project `CLAUDE.md` during scaffolding; restored from the original content, with an added `@AGENTS.md` import (Next.js 16 guidance bundled by create-next-app).

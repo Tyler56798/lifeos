@@ -57,6 +57,42 @@ const tools: Anthropic.Tool[] = [
       required: ["title"],
     },
   },
+  {
+    name: "complete_task",
+    description:
+      "Mark a task as done. Use the task_id from the open-task list in the system prompt. " +
+      "This is the only way to clear a task besides rescheduling — tasks cannot be deleted.",
+    input_schema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "UUID of the task to complete" },
+      },
+      required: ["task_id"],
+    },
+  },
+  {
+    name: "log_income",
+    description:
+      "Record income received (parental allowance, flipping sale proceeds, business income). " +
+      "Income counts toward the $10k/month goal. Spending is NOT negative income. " +
+      "When the user sells a flipping item, log the sale here AND zero/update the item's account.",
+    input_schema: {
+      type: "object",
+      properties: {
+        amount: { type: "number", description: "Dollars received" },
+        source: { type: "string", description: "Where it came from, e.g. 'allowance', 'sold PC'" },
+        date: { type: "string", description: "YYYY-MM-DD; omit for today" },
+      },
+      required: ["amount", "source"],
+    },
+  },
+  {
+    name: "sync_plaid_accounts",
+    description:
+      "Refresh balances and transactions from all linked banks (Amex, Chase, SoFi, Vanguard, etc.). " +
+      "Use when the user asks to refresh/check a bank balance or confirm a deposit landed.",
+    input_schema: { type: "object", properties: {} },
+  },
 ];
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -141,6 +177,53 @@ async function runTool(
     return JSON.stringify({ ok: true, feature_request: data });
   }
 
+  if (name === "complete_task") {
+    const taskId = String(input.task_id ?? "");
+    const { data, error } = await admin
+      .from("tasks")
+      .update({ status: "done", completed_at: new Date().toISOString() })
+      .eq("user_id", userId)
+      .eq("id", taskId)
+      .select("id, title")
+      .single();
+    if (error || !data) return JSON.stringify({ error: "Task not found" });
+    return JSON.stringify({ ok: true, completed: data.title });
+  }
+
+  if (name === "log_income") {
+    const amount = Number(input.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return JSON.stringify({ error: "amount must be a positive number" });
+    }
+    const date =
+      typeof input.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
+        ? input.date
+        : new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+    const { error } = await admin.from("income_events").insert({
+      user_id: userId,
+      date,
+      amount,
+      source: String(input.source ?? "unknown").slice(0, 200),
+    });
+    if (error) return JSON.stringify({ error: error.message });
+    const { data: monthRows } = await admin
+      .from("income_events")
+      .select("amount")
+      .eq("user_id", userId)
+      .gte("date", date.slice(0, 7) + "-01");
+    const monthTotal = (monthRows ?? []).reduce((s, r) => s + Number(r.amount), 0);
+    return JSON.stringify({ ok: true, amount, date, month_total: monthTotal });
+  }
+
+  if (name === "sync_plaid_accounts") {
+    const { syncAllItems } = await import("@/lib/plaid");
+    const results = await syncAllItems(admin, userId);
+    if (results.length === 0) {
+      return JSON.stringify({ error: "No banks linked yet — connect them on the dashboard first" });
+    }
+    return JSON.stringify({ ok: true, results });
+  }
+
   return JSON.stringify({ error: `Unknown tool: ${name}` });
 }
 
@@ -218,7 +301,9 @@ ${(openTasks ?? [])
 
 Rules:
 - Voice dictation garbles words; interpret generously against the account and task names above.
-- Only manual accounts can be updated by voice. Plaid/formula/KBB accounts update themselves.
+- Only manual accounts can be updated by voice. Plaid/formula/KBB accounts update themselves (offer sync_plaid_accounts to refresh them).
+- Income (allowance, flipping sales, business income) goes through log_income. Spending is never negative income; investment losses are neither income nor expense.
+- Selling a flipping item = log_income for the proceeds + update_manual_account to zero the item.
 - After acting, reply with a one- or two-sentence confirmation including the new net worth when an account changed.
 - Ask for clarification only when a value or target is genuinely ambiguous.
 - If the request needs a capability that doesn't exist yet (health logging, Plaid, etc.), say it's coming in a later phase and offer to file it as a feature request.`;
