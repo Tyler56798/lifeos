@@ -22,3 +22,9 @@ body {
 html {
   font-size: 17px;
 }
+
+/* Demo privacy mode — blurs elements marked .priv (money values) */
+:root[data-privacy="on"] .priv {
+  filter: blur(7px);
+  user-select: none;
+}

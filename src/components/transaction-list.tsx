@@ -116,7 +116,7 @@ export function TransactionList({
             <span className="ml-2 hidden text-xs text-[#9aa0a6] sm:inline">{t.account_name}</span>
           )}
         </span>
-        <span className={`tabular-nums ${inflow ? "text-emerald-600" : ""}`}>
+        <span className={`tabular-nums priv ${inflow ? "text-emerald-600" : ""}`}>
           {inflow ? "+" : ""}
           {usd.format(Math.abs(t.amount))}
         </span>
@@ -261,7 +261,7 @@ export function TransactionList({
         <section className="rounded-xl border border-[#d9d9d9] bg-white p-6">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-sm font-medium">Quick review</h2>
-            <span className="text-xs tabular-nums text-[#6b7075]">
+            <span className="text-xs tabular-nums priv text-[#6b7075]">
               {done + 1} / {total}
             </span>
           </div>
@@ -271,7 +271,7 @@ export function TransactionList({
               {current.merchant ?? current.name ?? "Unknown"}
             </p>
             <p
-              className={`shrink-0 text-lg font-semibold tabular-nums ${
+              className={`shrink-0 text-lg font-semibold tabular-nums priv ${
                 current.amount < 0 ? "text-emerald-600" : ""
               }`}
             >

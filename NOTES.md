@@ -1,6 +1,49 @@
 # NOTES.md — decisions, provided values, and assumptions
 
-Running log per CLAUDE.md. Updated as of 2026-07-19 (Phase 0).
+Running log per CLAUDE.md. Updated 2026-07-19 end-of-day (Phases 0–4 complete, Phase 5 half-built).
+
+## STATUS — pick up here (2026-07-19)
+
+**Live in production**: https://lifeos-five-sigma.vercel.app (Vercel project `lifeos`).
+All crons active: plaid-sync 3:50 UTC, snapshot 4:10 UTC, oura-sync 12:00 UTC,
+loan-payment 6th 14:00 UTC, weekly-nutrition Mon 00:00 UTC.
+
+**Done**: Phases 0–4 fully. App-wide Humanaut redesign (light theme, Poppins,
+sidebar shell Home/Health/Finance, SVG icon system, 17px scale). Finance:
+Plaid×5, self-learning categorization (tracking since 2026-07-01), fixed rent,
+splits, receivables (parents Zelle name-matched to Lisa/Brad Hummel ±$50,
+friends ±$15), refunds, earmarks (rent check $3,100 pending auto-clear),
+flipping sold-flow, 47 months history imported (truck gift backed out Aug'25),
+exponential $100k projection. Health: voice logging (weight/BP/food w/ micros/
+workouts/supplements), Oura OAuth + full-history sync, blood panels (16k-token
+extraction, ~30 canonical marker aliases across Quest/Labcorp, notes, delete,
+per-marker trends), DEXA (notes, body-fat + lean/fat charts), weekly nutrition
+report, collapsible categories. Phase 5 core: compounds/supplement_intake seeded
+with owner stack, take-today list w/ cycle+weekday logic, tolerance-break
+warnings, log_supplement_intake chat tool. Demo privacy toggle (blurs finance
+numbers, top bar eye button).
+
+**Owner's stack (seeded 2026-07-19)**: Ibutamoren (MK-677) 25mg AM/PM daily,
+8w on/2w off, cycle started 2026-07-15 · Bromantane 100mg weekdays (restarted
+Sun 07-19) · Modafinil 100mg weekdays (Rx) · Accutane 30mg daily · oral
+Minoxidil 2.5mg daily · Mag L-Threonate 3 caps night · Glycine 3g night ·
+Fish Oil breakfast+dinner. More supplements to be added later.
+
+**Next up (Phase 5 remainder)**:
+1. Nag engine: task commitments (set_task_commitment/reschedule_task chat
+   tools), escalation tiers, quiet hours, kept-commitment rate.
+2. Web Push (VAPID keys already in env): push_subscriptions table, SW push
+   handlers exist in public/sw.js; wire subscribe UI + cron-driven sends
+   (nags, supplement reminders, morning weigh-in, monthly truck prompt).
+3. Owner may pick different Finance icon / logo mark (ideas offered; interim:
+   chart-line + pulse-badge).
+
+**Then Phase 6**: daily_log (alcohol y/n), correlation charts, kept-commitment
+rate, phone-sizing pass, notification tuning.
+
+**Open items**: owner has duplicate Aug-19-2025 blood panel (can delete via UI).
+Oura full-history backfill button available if history looks short. Rest of
+supplement stack to seed when owner provides.
 
 ## Confirmed decisions (from owner)
 

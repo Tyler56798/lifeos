@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ChatPanel } from "@/components/chat-panel";
 import { IconChat, IconBell, IconHome, IconPulse, IconFinance, LogoMark } from "@/components/icons";
+import { PrivacyToggle } from "@/components/privacy-toggle";
 
 const INK = "#17181a";
 const SUB = "#6b7075";
@@ -87,6 +88,7 @@ export function AppShell({
             <Link href="/transactions">Txns</Link>
           </nav>
 
+          <PrivacyToggle />
           <button
             onClick={() => {
               setChatOpen(!chatOpen);
