@@ -337,20 +337,34 @@ export async function autoClearEarmarks(admin: Admin, userId: string) {
 
 // Receivable configs: who owes the owner money, how their charges are marked,
 // how repayments are marked, and what a repayment transaction looks like.
-export const RECEIVABLES = [
+// senderRequire/senderExclude match against the transaction label (Zelle memos
+// carry the sender's name); a required sender buys a wider amount tolerance.
+export const RECEIVABLES: {
+  account: string;
+  chargeCategory: string;
+  repayCategory: string;
+  repayPattern: RegExp;
+  senderRequire?: RegExp;
+  senderExclude?: RegExp;
+  tolerance: number;
+}[] = [
   {
     account: "Parents owe me",
     chargeCategory: "Parents payback",
     repayCategory: "Parents payback",
     repayPattern: /zelle/i,
+    senderRequire: /lisa|brad|hummel/i,
+    tolerance: 50, // they round up or down; the name match carries the confidence
   },
   {
     account: "Friends owe me",
     chargeCategory: "Friends owe me",
     repayCategory: "Friends payback",
     repayPattern: /venmo|zelle/i,
+    senderExclude: /hummel/i, // parents' Zelles never count as friend repayments
+    tolerance: 15,
   },
-] as const;
+];
 
 // Detect repayment inflows (rounding-tolerant, ±$15 of the amount owed) and
 // flag them for the owner to APPROVE on the dashboard — never auto-cleared.
@@ -383,12 +397,16 @@ export async function autoClearReceivables(admin: Admin, userId: string) {
       .eq("user_id", userId)
       .lt("amount", 0)
       .gte("date", since);
-    const match = (inflows ?? []).find(
-      (t) =>
-        cfg.repayPattern.test(`${t.name ?? ""} ${t.merchant ?? ""}`) &&
-        Math.abs(Math.abs(Number(t.amount)) - owed) <= 15 &&
+    const match = (inflows ?? []).find((t) => {
+      const label = `${t.name ?? ""} ${t.merchant ?? ""}`;
+      return (
+        cfg.repayPattern.test(label) &&
+        (!cfg.senderRequire || cfg.senderRequire.test(label)) &&
+        (!cfg.senderExclude || !cfg.senderExclude.test(label)) &&
+        Math.abs(Math.abs(Number(t.amount)) - owed) <= cfg.tolerance &&
         !skip.has(t.plaid_transaction_id)
-    );
+      );
+    });
     if (!match) continue;
 
     await admin
