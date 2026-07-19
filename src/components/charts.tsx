@@ -122,6 +122,122 @@ export function NetWorthChart({
   );
 }
 
+export function SimpleLine({
+  data,
+  valueLabel,
+  unit,
+  color = SERIES,
+}: {
+  data: { date: string; value: number }[];
+  valueLabel: string;
+  unit?: string;
+  color?: string;
+}) {
+  if (data.length < 2) {
+    return <p className="text-xs text-neutral-500">Needs a few days of data to draw.</p>;
+  }
+  return (
+    <div className="h-40 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis
+            dataKey="date"
+            tick={{ fill: INK_MUTED, fontSize: 11 }}
+            tickLine={false}
+            axisLine={{ stroke: GRID }}
+            minTickGap={40}
+          />
+          <YAxis
+            tick={{ fill: INK_MUTED, fontSize: 11 }}
+            tickLine={false}
+            axisLine={false}
+            width={40}
+            domain={["auto", "auto"]}
+          />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(value) => [`${Number(value)}${unit ? ` ${unit}` : ""}`, valueLabel]}
+          />
+          <Line
+            type="monotone"
+            dataKey="value"
+            stroke={color}
+            strokeWidth={2}
+            dot={false}
+            activeDot={{ r: 4 }}
+          />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// Body fat: solid dots = verified DEXA measurements; dashed line = estimate
+// interpolated from weight change (lean mass assumed constant since the last
+// scan). Distinguishing verified from estimated is the point of this chart.
+export function BodyFatChart({
+  points,
+}: {
+  points: { date: string; estimate: number | null; verified: number | null }[];
+}) {
+  if (!points.length) {
+    return (
+      <p className="text-xs text-neutral-500">
+        Upload a DEXA scan to anchor this chart — weight logs then estimate body fat between scans.
+      </p>
+    );
+  }
+  return (
+    <div className="h-44 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis
+            dataKey="date"
+            tick={{ fill: INK_MUTED, fontSize: 11 }}
+            tickLine={false}
+            axisLine={{ stroke: GRID }}
+            minTickGap={40}
+          />
+          <YAxis
+            tick={{ fill: INK_MUTED, fontSize: 11 }}
+            tickLine={false}
+            axisLine={false}
+            width={40}
+            domain={["auto", "auto"]}
+            tickFormatter={(v: number) => `${v}%`}
+          />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(value, name) => [
+              `${Number(value).toFixed(1)}%`,
+              name === "verified" ? "DEXA (verified)" : "Estimate",
+            ]}
+          />
+          <Line
+            type="monotone"
+            dataKey="estimate"
+            stroke={SERIES}
+            strokeWidth={2}
+            strokeDasharray="5 4"
+            dot={false}
+            connectNulls
+          />
+          <Line
+            type="monotone"
+            dataKey="verified"
+            stroke={TARGET}
+            strokeWidth={0}
+            dot={{ r: 5, fill: TARGET, strokeWidth: 0 }}
+            connectNulls={false}
+          />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 export function MonthlyBars({
   data,
   target,

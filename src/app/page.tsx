@@ -254,7 +254,17 @@ export default async function DashboardPage() {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="flex items-center justify-between border-b border-neutral-800 px-6 py-4">
-        <h1 className="text-lg font-semibold tracking-tight">LifeOS</h1>
+        <div className="flex items-baseline gap-4">
+          <h1 className="text-lg font-semibold tracking-tight">LifeOS</h1>
+          <nav className="flex gap-4 text-xs text-neutral-400">
+            <Link href="/transactions" className="hover:text-neutral-200">
+              Transactions
+            </Link>
+            <Link href="/health" className="hover:text-neutral-200">
+              Health
+            </Link>
+          </nav>
+        </div>
         <SignOutButton />
       </header>
 

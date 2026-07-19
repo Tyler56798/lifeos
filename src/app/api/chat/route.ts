@@ -94,6 +94,55 @@ const tools: Anthropic.Tool[] = [
     input_schema: { type: "object", properties: {} },
   },
   {
+    name: "log_health_metric",
+    description:
+      "Log a body metric: weight (lb), blood pressure (log systolic and diastolic as two calls " +
+      "or use log twice), resting heart rate, etc. 'Weighed 178 this morning' → type=weight, value=178, unit=lb.",
+    input_schema: {
+      type: "object",
+      properties: {
+        type: {
+          type: "string",
+          enum: ["weight", "blood_pressure_sys", "blood_pressure_dia", "resting_hr", "body_temp", "other"],
+        },
+        value: { type: "number" },
+        unit: { type: "string", description: "lb, mmHg, bpm, F, etc." },
+        date: { type: "string", description: "YYYY-MM-DD; omit for today" },
+      },
+      required: ["type", "value", "unit"],
+    },
+  },
+  {
+    name: "log_macros",
+    description:
+      "Log the day's macros. 'Logged 180 protein, 220 carbs, 60 fat' → one call. " +
+      "Upserts per day, so a second call the same day overwrites.",
+    input_schema: {
+      type: "object",
+      properties: {
+        protein_g: { type: "number" },
+        carbs_g: { type: "number" },
+        fat_g: { type: "number" },
+        calories: { type: "number", description: "Omit to auto-compute (4/4/9)" },
+        date: { type: "string", description: "YYYY-MM-DD; omit for today" },
+      },
+      required: [],
+    },
+  },
+  {
+    name: "log_workout",
+    description: "Log a workout: 'hit push day', 'ran 3 miles', etc.",
+    input_schema: {
+      type: "object",
+      properties: {
+        type: { type: "string", description: "push, pull, legs, run, swim, ..." },
+        detail: { type: "string", description: "Anything extra the user said" },
+        date: { type: "string", description: "YYYY-MM-DD; omit for today" },
+      },
+      required: ["type"],
+    },
+  },
+  {
     name: "set_earmark",
     description:
       "Set aside money that's committed but not yet withdrawn (e.g. 'I mailed the rent check, earmark 3100'). " +
@@ -243,6 +292,61 @@ async function runTool(
     return JSON.stringify({ ok: true, results });
   }
 
+  const todayET = () =>
+    new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const dateOr = (v: unknown) =>
+    typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : todayET();
+
+  if (name === "log_health_metric") {
+    const value = Number(input.value);
+    if (!Number.isFinite(value)) return JSON.stringify({ error: "numeric value required" });
+    const { error } = await admin.from("health_metrics").insert({
+      user_id: userId,
+      type: String(input.type ?? "other"),
+      value,
+      unit: String(input.unit ?? ""),
+      date: dateOr(input.date),
+    });
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({ ok: true, type: input.type, value, unit: input.unit });
+  }
+
+  if (name === "log_macros") {
+    const p = input.protein_g == null ? null : Number(input.protein_g);
+    const cb = input.carbs_g == null ? null : Number(input.carbs_g);
+    const f = input.fat_g == null ? null : Number(input.fat_g);
+    const cal =
+      input.calories != null
+        ? Number(input.calories)
+        : p != null && cb != null && f != null
+          ? p * 4 + cb * 4 + f * 9
+          : null;
+    const { error } = await admin.from("macros").upsert(
+      {
+        user_id: userId,
+        date: dateOr(input.date),
+        protein_g: p,
+        carbs_g: cb,
+        fat_g: f,
+        calories: cal,
+      },
+      { onConflict: "user_id,date" }
+    );
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({ ok: true, protein_g: p, carbs_g: cb, fat_g: f, calories: cal });
+  }
+
+  if (name === "log_workout") {
+    const { error } = await admin.from("workouts").insert({
+      user_id: userId,
+      date: dateOr(input.date),
+      type: String(input.type ?? "workout").slice(0, 100),
+      detail: input.detail ? String(input.detail) : null,
+    });
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({ ok: true, type: input.type });
+  }
+
   if (name === "set_earmark") {
     const amount = Number(input.amount);
     const label = String(input.label ?? "").trim().slice(0, 100);
@@ -369,7 +473,8 @@ Rules:
 - Selling a flipping item = log_income for the proceeds + update_manual_account to zero the item.
 - After acting, reply with a one- or two-sentence confirmation including the new net worth when an account changed.
 - Ask for clarification only when a value or target is genuinely ambiguous.
-- If the request needs a capability that doesn't exist yet (health logging, Plaid, etc.), say it's coming in a later phase and offer to file it as a feature request.`;
+- Health logging is live: weight/BP/resting HR (log_health_metric), daily macros (log_macros), workouts (log_workout). "Weighed 178" → weight in lb.
+- If the request needs a capability that doesn't exist yet (supplements/nags come in Phase 5), say so and offer to file it as a feature request.`;
 
   const anthropic = new Anthropic();
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: message }];
