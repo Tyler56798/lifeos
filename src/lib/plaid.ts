@@ -262,6 +262,65 @@ export async function matchRefunds(admin: Admin, userId: string) {
   }
 }
 
+// Zero out earmark accounts when their matching withdrawal posts — e.g. the
+// mailed rent check finally getting cashed.
+export async function autoClearEarmarks(admin: Admin, userId: string) {
+  const { data: earmarks } = await admin
+    .from("accounts")
+    .select("id, name, current_value, metadata, last_updated")
+    .eq("user_id", userId)
+    .gt("current_value", 0)
+    .not("metadata->auto_clear", "is", null);
+
+  for (const e of earmarks ?? []) {
+    const cfg = (e.metadata as { auto_clear?: { pattern?: string; amount?: number; tolerance?: number; category?: string | null } })
+      .auto_clear;
+    if (!cfg?.amount) continue;
+    let rx: RegExp;
+    try {
+      rx = new RegExp(cfg.pattern ?? "check", "i");
+    } catch {
+      rx = /check/i;
+    }
+    const tolerance = cfg.tolerance ?? 1;
+    // Look for the withdrawal from a few days before the earmark was set
+    const since = new Date(new Date(e.last_updated).getTime() - 3 * 86400000)
+      .toISOString()
+      .slice(0, 10);
+
+    const { data: candidates } = await admin
+      .from("transactions")
+      .select("id, name, merchant, amount, date")
+      .eq("user_id", userId)
+      .gt("amount", 0)
+      .gte("date", since);
+    const match = (candidates ?? []).find(
+      (t) =>
+        Math.abs(Number(t.amount) - Number(cfg.amount)) <= tolerance &&
+        rx.test(`${t.name ?? ""} ${t.merchant ?? ""}`)
+    );
+    if (!match) continue;
+
+    await admin
+      .from("accounts")
+      .update({
+        current_value: 0,
+        last_updated: new Date().toISOString(),
+        metadata: {
+          ...(e.metadata as Record<string, unknown>),
+          cleared_by: match.id,
+          cleared_at: new Date().toISOString(),
+        },
+      })
+      .eq("id", e.id);
+    await admin.from("account_snapshots").insert({ user_id: userId, account_id: e.id, value: 0 });
+    await admin
+      .from("transactions")
+      .update({ budget_category: cfg.category ?? null, reviewed: true })
+      .eq("id", match.id);
+  }
+}
+
 export async function syncAllItems(admin: Admin, userId: string) {
   const { data: items } = await admin
     .from("plaid_items")
@@ -281,5 +340,6 @@ export async function syncAllItems(admin: Admin, userId: string) {
       });
     }
   }
+  await autoClearEarmarks(admin, userId);
   return results;
 }

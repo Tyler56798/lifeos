@@ -93,6 +93,25 @@ const tools: Anthropic.Tool[] = [
       "Use when the user asks to refresh/check a bank balance or confirm a deposit landed.",
     input_schema: { type: "object", properties: {} },
   },
+  {
+    name: "set_earmark",
+    description:
+      "Set aside money that's committed but not yet withdrawn (e.g. 'I mailed the rent check, earmark 3100'). " +
+      "Creates/updates a liability 'Earmarked: {label}' so net worth excludes the money while it sits in checking. " +
+      "Auto-clears when a matching withdrawal posts. Setting amount to 0 clears it manually.",
+    input_schema: {
+      type: "object",
+      properties: {
+        label: { type: "string", description: "Short label, e.g. 'Rent check'" },
+        amount: { type: "number", description: "Dollars committed (0 to clear)" },
+        match_pattern: {
+          type: "string",
+          description: "Word to match in the clearing withdrawal (default 'check')",
+        },
+      },
+      required: ["label", "amount"],
+    },
+  },
 ];
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -222,6 +241,50 @@ async function runTool(
       return JSON.stringify({ error: "No banks linked yet — connect them on the dashboard first" });
     }
     return JSON.stringify({ ok: true, results });
+  }
+
+  if (name === "set_earmark") {
+    const amount = Number(input.amount);
+    const label = String(input.label ?? "").trim().slice(0, 100);
+    if (!label || !Number.isFinite(amount) || amount < 0) {
+      return JSON.stringify({ error: "label and non-negative amount required" });
+    }
+    const accountName = label.toLowerCase().startsWith("earmarked")
+      ? label
+      : `Earmarked: ${label}`;
+    const metadata =
+      amount > 0
+        ? {
+            auto_clear: {
+              pattern: String(input.match_pattern ?? "check"),
+              amount,
+              tolerance: 5,
+              category: /rent/i.test(label) ? "Rent" : null,
+            },
+          }
+        : {};
+    const { data: acct, error } = await admin
+      .from("accounts")
+      .upsert(
+        {
+          user_id: userId,
+          name: accountName,
+          type: "liability",
+          source: "manual",
+          current_value: amount,
+          metadata,
+          last_updated: new Date().toISOString(),
+        },
+        { onConflict: "user_id,name" }
+      )
+      .select("id")
+      .single();
+    if (error || !acct) return JSON.stringify({ error: error?.message ?? "upsert failed" });
+    await admin
+      .from("account_snapshots")
+      .insert({ user_id: userId, account_id: acct.id, value: amount });
+    const totals = await currentNetWorth(admin, userId);
+    return JSON.stringify({ ok: true, earmark: accountName, amount, net_worth: totals.netWorth });
   }
 
   return JSON.stringify({ error: `Unknown tool: ${name}` });
