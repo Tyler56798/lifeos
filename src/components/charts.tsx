@@ -238,6 +238,86 @@ export function BodyFatChart({
   );
 }
 
+// Body composition: lean mass + fat mass in lb. Dashed = estimated from
+// weight (lean assumed constant since last DEXA); dots = verified DEXA values.
+const LEAN = SERIES; // blue
+const FAT = "#199e70"; // green (validated with blue on the dark surface)
+
+export function BodyCompChart({
+  points,
+}: {
+  points: {
+    date: string;
+    leanEst: number | null;
+    fatEst: number | null;
+    leanVerified: number | null;
+    fatVerified: number | null;
+  }[];
+}) {
+  if (!points.length) {
+    return (
+      <p className="text-xs text-neutral-500">
+        Upload a DEXA scan — lean and fat mass then track between scans via weigh-ins.
+      </p>
+    );
+  }
+  return (
+    <div>
+      <div className="mb-2 flex gap-4 text-xs text-neutral-400">
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block h-2 w-2 rounded-full" style={{ background: LEAN }} />
+          Lean mass
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block h-2 w-2 rounded-full" style={{ background: FAT }} />
+          Fat mass
+        </span>
+        <span className="text-neutral-600">dashed = estimate · dot = DEXA verified</span>
+      </div>
+      <div className="h-44 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+            <CartesianGrid stroke={GRID} vertical={false} />
+            <XAxis
+              dataKey="date"
+              tick={{ fill: INK_MUTED, fontSize: 11 }}
+              tickLine={false}
+              axisLine={{ stroke: GRID }}
+              minTickGap={40}
+            />
+            <YAxis
+              tick={{ fill: INK_MUTED, fontSize: 11 }}
+              tickLine={false}
+              axisLine={false}
+              width={40}
+              domain={["auto", "auto"]}
+              tickFormatter={(v: number) => `${v}`}
+            />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              formatter={(value, name) => {
+                const label =
+                  name === "leanEst"
+                    ? "Lean (est.)"
+                    : name === "fatEst"
+                      ? "Fat (est.)"
+                      : name === "leanVerified"
+                        ? "Lean (DEXA)"
+                        : "Fat (DEXA)";
+                return [`${Number(value).toFixed(1)} lb`, label];
+              }}
+            />
+            <Line type="monotone" dataKey="leanEst" stroke={LEAN} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
+            <Line type="monotone" dataKey="fatEst" stroke={FAT} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
+            <Line type="monotone" dataKey="leanVerified" stroke={LEAN} strokeWidth={0} dot={{ r: 5, fill: LEAN, strokeWidth: 0 }} connectNulls={false} />
+            <Line type="monotone" dataKey="fatVerified" stroke={FAT} strokeWidth={0} dot={{ r: 5, fill: FAT, strokeWidth: 0 }} connectNulls={false} />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}
+
 export function MonthlyBars({
   data,
   target,

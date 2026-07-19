@@ -1,0 +1,31 @@
+import { NextResponse } from "next/server";
+import { getOwner } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+// Edit a DEXA scan's note and/or date.
+export async function POST(request: Request) {
+  const user = await getOwner();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = await request.json().catch(() => null);
+  const id = typeof body?.id === "string" ? body.id : "";
+  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+
+  const update: Record<string, unknown> = {};
+  if (typeof body?.note === "string") update.note = body.note.slice(0, 500);
+  if (typeof body?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
+    update.date = body.date;
+  }
+  if (!Object.keys(update).length) {
+    return NextResponse.json({ error: "note or date required" }, { status: 400 });
+  }
+
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("dexa_scans")
+    .update(update)
+    .eq("user_id", user.id)
+    .eq("id", id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}

@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { SimpleLine, BodyFatChart } from "@/components/charts";
+import { SimpleLine, BodyFatChart, BodyCompChart } from "@/components/charts";
 import { HealthUpload } from "@/components/health-upload";
+import { DexaRow } from "@/components/dexa-row";
+import { NutritionReportButton } from "@/components/nutrition-report-button";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Health — LifeOS" };
@@ -30,6 +32,7 @@ export default async function HealthPage() {
     { data: dexas },
     { data: panels },
     { data: recentWorkouts },
+    { data: reports },
   ] = await Promise.all([
     supabase
       .from("health_metrics")
@@ -45,9 +48,10 @@ export default async function HealthPage() {
     supabase.from("macros").select("date, protein_g, carbs_g, fat_g, calories").order("date", { ascending: false }).limit(7),
     supabase.from("oura_daily").select("date, readiness, sleep_score, hrv, resting_hr, total_sleep_hours").order("date", { ascending: false }).limit(14),
     supabase.from("oura_tokens").select("user_id").maybeSingle(),
-    supabase.from("dexa_scans").select("id, date, body_fat_pct, lean_mass_lb, fat_mass_lb").order("date"),
+    supabase.from("dexa_scans").select("id, date, body_fat_pct, lean_mass_lb, fat_mass_lb, note").order("date"),
     supabase.from("blood_panels").select("id, date, extracted_json, created_at").order("created_at", { ascending: false }).limit(5),
     supabase.from("workouts").select("date, type, detail").order("date", { ascending: false }).limit(7),
+    supabase.from("weekly_reports").select("week_start, content, created_at").order("week_start", { ascending: false }).limit(1),
   ]);
 
   const weightPoints = (weights ?? []).map((w) => ({
@@ -60,17 +64,33 @@ export default async function HealthPage() {
   // weight assuming lean mass constant since the last scan.
   const dexaList = (dexas ?? []).filter((d) => d.date && d.body_fat_pct != null);
   const bodyFatPoints: { date: string; estimate: number | null; verified: number | null }[] = [];
+  const bodyCompPoints: {
+    date: string;
+    leanEst: number | null;
+    fatEst: number | null;
+    leanVerified: number | null;
+    fatVerified: number | null;
+  }[] = [];
   if (dexaList.length) {
     const weightByDate = (weights ?? []).map((w) => ({ date: String(w.date), value: Number(w.value) }));
     for (const w of weightByDate) {
       const lastDexa = [...dexaList].reverse().find((d) => String(d.date) <= w.date);
       if (!lastDexa?.lean_mass_lb) continue;
       const exact = dexaList.find((d) => String(d.date) === w.date);
-      const estBf = Math.max(0, ((w.value - Number(lastDexa.lean_mass_lb)) / w.value) * 100);
+      const lean = Number(lastDexa.lean_mass_lb);
+      const fatMass = Math.max(0, w.value - lean);
+      const estBf = Math.max(0, (fatMass / w.value) * 100);
       bodyFatPoints.push({
         date: fmtDay(w.date),
         estimate: Number(estBf.toFixed(1)),
         verified: exact ? Number(exact.body_fat_pct) : null,
+      });
+      bodyCompPoints.push({
+        date: fmtDay(w.date),
+        leanEst: lean,
+        fatEst: Number(fatMass.toFixed(1)),
+        leanVerified: exact?.lean_mass_lb != null ? Number(exact.lean_mass_lb) : null,
+        fatVerified: exact?.fat_mass_lb != null ? Number(exact.fat_mass_lb) : null,
       });
     }
     for (const d of dexaList) {
@@ -80,9 +100,17 @@ export default async function HealthPage() {
           estimate: null,
           verified: Number(d.body_fat_pct),
         });
+        bodyCompPoints.push({
+          date: fmtDay(String(d.date)),
+          leanEst: null,
+          fatEst: null,
+          leanVerified: d.lean_mass_lb != null ? Number(d.lean_mass_lb) : null,
+          fatVerified: d.fat_mass_lb != null ? Number(d.fat_mass_lb) : null,
+        });
       }
     }
   }
+  const latestReport = reports?.[0];
 
   const latest = (type: string) => latestMetrics?.find((m) => m.type === type);
   const bpSys = latest("blood_pressure_sys");
@@ -154,15 +182,51 @@ export default async function HealthPage() {
             <HealthUpload kind="dexa" label="+ Upload DEXA PDF" />
           </div>
           <BodyFatChart points={bodyFatPoints} />
-          {dexaList.length > 0 && (
-            <ul className="mt-3 space-y-1 text-xs text-neutral-400">
-              {dexaList.map((d) => (
-                <li key={d.id}>
-                  {String(d.date)} — {d.body_fat_pct}% body fat · {d.lean_mass_lb} lb lean ·{" "}
-                  {d.fat_mass_lb} lb fat
-                </li>
+          <div className="mt-4">
+            <h3 className="mb-2 text-xs uppercase tracking-wider text-neutral-500">
+              Lean vs fat mass
+            </h3>
+            <BodyCompChart points={bodyCompPoints} />
+          </div>
+          {(dexas ?? []).length > 0 && (
+            <ul className="mt-3 space-y-1.5">
+              {(dexas ?? []).map((d) => (
+                <DexaRow
+                  key={d.id}
+                  id={d.id}
+                  date={d.date ? String(d.date) : null}
+                  bodyFatPct={d.body_fat_pct != null ? Number(d.body_fat_pct) : null}
+                  leanLb={d.lean_mass_lb != null ? Number(d.lean_mass_lb) : null}
+                  fatLb={d.fat_mass_lb != null ? Number(d.fat_mass_lb) : null}
+                  note={d.note ?? null}
+                />
               ))}
             </ul>
+          )}
+        </section>
+
+        <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-medium">
+              Weekly nutrition report
+              {latestReport && (
+                <span className="ml-2 text-xs font-normal text-neutral-500">
+                  week of {String(latestReport.week_start)}
+                </span>
+              )}
+            </h2>
+            <NutritionReportButton />
+          </div>
+          {latestReport ? (
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-300">
+              {latestReport.content}
+            </p>
+          ) : (
+            <p className="text-xs text-neutral-500">
+              Dictate what you eat (&ldquo;300g potatoes and two eggs&rdquo;) — macros and
+              micronutrients get estimated per meal, and every Sunday night this report tells you
+              what to keep, reduce, and add. Or hit Generate now once you&apos;ve logged a few days.
+            </p>
           )}
         </section>
 

@@ -113,6 +113,33 @@ const tools: Anthropic.Tool[] = [
     },
   },
   {
+    name: "log_food",
+    description:
+      "PREFERRED way to log eating. The user describes food ('300g potatoes and two eggs', " +
+      "'chipotle bowl with double chicken') and YOU estimate the nutrition. Fill in your best " +
+      "estimates for macros AND micronutrients. Daily macro totals update automatically. " +
+      "Log each meal/dictation as its own call.",
+    input_schema: {
+      type: "object",
+      properties: {
+        description: { type: "string", description: "The food as the user described it" },
+        protein_g: { type: "number" },
+        carbs_g: { type: "number" },
+        fat_g: { type: "number" },
+        calories: { type: "number" },
+        micros: {
+          type: "object",
+          description:
+            "Estimated micronutrients, numeric values with unit-suffixed keys: fiber_g, sodium_mg, " +
+            "potassium_mg, calcium_mg, iron_mg, magnesium_mg, zinc_mg, vitamin_a_mcg, vitamin_c_mg, " +
+            "vitamin_d_mcg, vitamin_b12_mcg, folate_mcg, omega3_g. Include the ones this food meaningfully provides.",
+        },
+        date: { type: "string", description: "YYYY-MM-DD; omit for today" },
+      },
+      required: ["description", "protein_g", "carbs_g", "fat_g", "calories"],
+    },
+  },
+  {
     name: "log_macros",
     description:
       "Log the day's macros. 'Logged 180 protein, 220 carbs, 60 fat' → one call. " +
@@ -311,6 +338,47 @@ async function runTool(
     return JSON.stringify({ ok: true, type: input.type, value, unit: input.unit });
   }
 
+  if (name === "log_food") {
+    const date = dateOr(input.date);
+    const micros =
+      input.micros && typeof input.micros === "object"
+        ? Object.fromEntries(
+            Object.entries(input.micros as Record<string, unknown>)
+              .filter(([, v]) => Number.isFinite(Number(v)))
+              .map(([k, v]) => [k, Number(v)])
+          )
+        : {};
+    const { error } = await admin.from("food_logs").insert({
+      user_id: userId,
+      date,
+      description: String(input.description ?? "").slice(0, 1000),
+      protein_g: Number(input.protein_g) || 0,
+      carbs_g: Number(input.carbs_g) || 0,
+      fat_g: Number(input.fat_g) || 0,
+      calories: Number(input.calories) || 0,
+      micros,
+    });
+    if (error) return JSON.stringify({ error: error.message });
+
+    // Recompute the day's macro totals from all food logs
+    const { data: dayLogs } = await admin
+      .from("food_logs")
+      .select("protein_g, carbs_g, fat_g, calories")
+      .eq("user_id", userId)
+      .eq("date", date);
+    const totals = (dayLogs ?? []).reduce(
+      (a, l) => ({
+        protein_g: a.protein_g + Number(l.protein_g ?? 0),
+        carbs_g: a.carbs_g + Number(l.carbs_g ?? 0),
+        fat_g: a.fat_g + Number(l.fat_g ?? 0),
+        calories: a.calories + Number(l.calories ?? 0),
+      }),
+      { protein_g: 0, carbs_g: 0, fat_g: 0, calories: 0 }
+    );
+    await admin.from("macros").upsert({ user_id: userId, date, ...totals }, { onConflict: "user_id,date" });
+    return JSON.stringify({ ok: true, logged: input.description, day_totals: totals });
+  }
+
   if (name === "log_macros") {
     const p = input.protein_g == null ? null : Number(input.protein_g);
     const cb = input.carbs_g == null ? null : Number(input.carbs_g);
@@ -473,7 +541,8 @@ Rules:
 - Selling a flipping item = log_income for the proceeds + update_manual_account to zero the item.
 - After acting, reply with a one- or two-sentence confirmation including the new net worth when an account changed.
 - Ask for clarification only when a value or target is genuinely ambiguous.
-- Health logging is live: weight/BP/resting HR (log_health_metric), daily macros (log_macros), workouts (log_workout). "Weighed 178" → weight in lb.
+- Health logging is live: weight/BP/resting HR (log_health_metric), workouts (log_workout).
+- Food: when the user describes what they ate ("300g potatoes and 2 eggs"), use log_food and estimate macros + micronutrients yourself. Only use log_macros when they state macro totals directly. Confirm food logs briefly with your macro estimate ("logged — ~52p/64c/12f, 580 cal").
 - If the request needs a capability that doesn't exist yet (supplements/nags come in Phase 5), say so and offer to file it as a feature request.`;
 
   const anthropic = new Anthropic();
