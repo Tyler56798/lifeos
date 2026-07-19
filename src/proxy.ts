@@ -2,9 +2,17 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseConfigured } from "@/lib/supabase/config";
 
-// Single-user gate: every route except /login requires a session belonging to
-// ALLOWED_EMAIL. Anyone else is signed out and sent back to /login.
+// Public pages: no auth required (privacy/terms are referenced by third-party
+// developer-portal registrations and must be reachable by their reviewers).
+const PUBLIC_PATHS = ["/login", "/privacy", "/terms"];
+
+// Single-user gate: every route except the public pages requires a session
+// belonging to ALLOWED_EMAIL. Anyone else is signed out and sent to /login.
 export async function proxy(request: NextRequest) {
+  if (PUBLIC_PATHS.includes(request.nextUrl.pathname) && request.nextUrl.pathname !== "/login") {
+    return NextResponse.next({ request });
+  }
+
   // Before Supabase credentials exist, /login renders a setup notice.
   if (!supabaseConfigured()) {
     if (request.nextUrl.pathname === "/login") {
