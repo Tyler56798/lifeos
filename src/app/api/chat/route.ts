@@ -157,6 +157,24 @@ const tools: Anthropic.Tool[] = [
     },
   },
   {
+    name: "log_supplement_intake",
+    description:
+      "Log that the user took a compound or supplement ('took bromantane and my ibutamoren'). " +
+      "One call per compound. Matches by name against their stack (Ibutamoren, Bromantane, " +
+      "Modafinil, Accutane, Minoxidil, Magnesium L-Threonate, Glycine, Fish Oil). " +
+      "'my peptide'/'MK' = Ibutamoren.",
+    input_schema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Compound/supplement name as best matched" },
+        dose: { type: "number", description: "Only if the user stated a non-default dose" },
+        unit: { type: "string" },
+        date: { type: "string", description: "YYYY-MM-DD; omit for today" },
+      },
+      required: ["name"],
+    },
+  },
+  {
     name: "log_workout",
     description: "Log a workout: 'hit push day', 'ran 3 miles', etc.",
     input_schema: {
@@ -402,6 +420,32 @@ async function runTool(
     );
     if (error) return JSON.stringify({ error: error.message });
     return JSON.stringify({ ok: true, protein_g: p, carbs_g: cb, fat_g: f, calories: cal });
+  }
+
+  if (name === "log_supplement_intake") {
+    const query = String(input.name ?? "").trim();
+    if (!query) return JSON.stringify({ error: "name required" });
+    const { data: matches } = await admin
+      .from("compounds")
+      .select("id, name, dose, unit")
+      .eq("user_id", userId)
+      .ilike("name", `%${query.split(/[\s(]/)[0]}%`)
+      .limit(2);
+    const compound = matches?.[0];
+    if (!compound) {
+      return JSON.stringify({
+        error: `No compound matching "${query}" in the stack — add it first or check the name`,
+      });
+    }
+    const { error } = await admin.from("supplement_intake").insert({
+      user_id: userId,
+      compound_id: compound.id,
+      date: dateOr(input.date),
+      dose: input.dose != null ? Number(input.dose) : compound.dose,
+      unit: input.unit ? String(input.unit) : compound.unit,
+    });
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({ ok: true, logged: compound.name });
   }
 
   if (name === "log_workout") {

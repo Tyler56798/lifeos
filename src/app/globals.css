@@ -17,3 +17,8 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
 }
+
+/* Global scale — slightly zoomed-in feel (all rem sizes scale from this) */
+html {
+  font-size: 17px;
+}

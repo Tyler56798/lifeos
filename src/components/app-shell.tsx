@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ChatPanel } from "@/components/chat-panel";
+import { IconChat, IconBell, IconHome, IconPulse, IconFinance, LogoMark } from "@/components/icons";
 
 const INK = "#17181a";
 const SUB = "#6b7075";
@@ -56,23 +57,17 @@ export function AppShell({
         className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col gap-1 px-4 py-5 sm:flex"
         style={{ borderRight: `1px solid ${HAIRLINE}` }}
       >
-        <Link href="/" className="mb-5 px-2 text-[15px] font-bold tracking-tight">
-          ✚ LIFEOS
+        <Link href="/" className="mb-5 flex items-center gap-2 px-2 text-[15px] font-bold tracking-tight">
+          <LogoMark size={22} className="text-[#ee5f33]" /> LIFEOS
         </Link>
-        {navItem("/", "⌂  Home", active === "home")}
+        <Link href="/" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium" style={active === "home" ? { background: INK, color: "#fff" } : { color: INK }}><IconHome size={16} /> Home</Link>
         <div className="mt-1">
-          <p className="px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}>
-            ⚕  Health
-          </p>
+          <p className="flex items-center gap-2 px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}><IconPulse size={16} /> Health</p>
           {navItem("/health", "Health Data", active === "health", true)}
-          <p className="ml-6 px-3 py-1.5 text-[13px]" style={{ color: "#b9bec3" }}>
-            Supplements <span className="text-[10px]">(Phase 5)</span>
-          </p>
+          {navItem("/health#supplements", "Supplements", false, true)}
         </div>
         <div className="mt-1">
-          <p className="px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}>
-            $  Finance
-          </p>
+          <p className="flex items-center gap-2 px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}><IconFinance size={16} /> Finance</p>
           {navItem("/finance", "Overview", active === "finance", true)}
           {navItem("/transactions", "Transactions", active === "transactions", true)}
         </div>
@@ -100,7 +95,7 @@ export function AppShell({
             title="Chat — talk to LifeOS"
             className="rounded-full p-2 text-lg leading-none hover:bg-neutral-100"
           >
-            💬
+            <IconChat size={20} />
           </button>
           <div className="relative">
             <button
@@ -111,7 +106,7 @@ export function AppShell({
               title="Notifications"
               className="relative rounded-full p-2 text-lg leading-none hover:bg-neutral-100"
             >
-              🔔
+              <IconBell size={20} />
               {notifications.length > 0 && (
                 <span
                   className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white"
