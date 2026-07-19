@@ -2,9 +2,15 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { SignOutButton } from "@/components/sign-out-button";
 import { ChatPanel } from "@/components/chat-panel";
+import { PlaidLinkButton, SyncButton } from "@/components/plaid-link-button";
 import { netWorthTotals, isStale, usd, type Account } from "@/lib/finance";
 
 export const dynamic = "force-dynamic";
+
+function monthStartET(): string {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  return today.slice(0, 7) + "-01";
+}
 
 export default async function DashboardPage() {
   const supabase = await createClient();
@@ -13,31 +19,74 @@ export default async function DashboardPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [{ data: accounts }, { data: tasks }, { data: features }, { data: chat }] =
-    await Promise.all([
-      supabase
-        .from("accounts")
-        .select("id, name, type, source, current_value, metadata, is_stale_after_days, last_updated")
-        .order("type")
-        .order("current_value", { ascending: false }),
-      supabase
-        .from("tasks")
-        .select("id, title, reason, priority, status, deadline")
-        .neq("status", "done")
-        .order("created_at", { ascending: false })
-        .limit(10),
-      supabase
-        .from("feature_requests")
-        .select("id, title, priority, status")
-        .eq("status", "open")
-        .order("created_at", { ascending: false })
-        .limit(10),
-      supabase
-        .from("chat_messages")
-        .select("id, role, content")
-        .order("created_at", { ascending: false })
-        .limit(30),
-    ]);
+  const monthStart = monthStartET();
+  const [
+    { data: accounts },
+    { data: tasks },
+    { data: features },
+    { data: chat },
+    { data: budgets },
+    { data: monthTx },
+    { data: monthIncome },
+    { data: monthSnaps },
+    { data: plaidItems },
+  ] = await Promise.all([
+    supabase
+      .from("accounts")
+      .select("id, name, type, source, current_value, metadata, is_stale_after_days, last_updated")
+      .order("type")
+      .order("current_value", { ascending: false }),
+    supabase
+      .from("tasks")
+      .select("id, title, reason, priority, status, deadline")
+      .neq("status", "done")
+      .order("created_at", { ascending: false })
+      .limit(10),
+    supabase
+      .from("feature_requests")
+      .select("id, title, priority, status")
+      .eq("status", "open")
+      .order("created_at", { ascending: false })
+      .limit(10),
+    supabase
+      .from("chat_messages")
+      .select("id, role, content")
+      .order("created_at", { ascending: false })
+      .limit(30),
+    supabase.from("budgets").select("category, monthly_limit").order("monthly_limit", { ascending: false }),
+    supabase
+      .from("transactions")
+      .select("amount, budget_category")
+      .gte("date", monthStart)
+      .gt("amount", 0),
+    supabase.from("income_events").select("amount").gte("date", monthStart),
+    supabase
+      .from("net_worth_snapshots")
+      .select("net_worth, captured_at")
+      .gte("captured_at", monthStart)
+      .order("captured_at"),
+    supabase
+      .from("plaid_items")
+      .select("id, institution_name, last_synced")
+      .order("institution_name"),
+  ]);
+
+  const incomeMTD = (monthIncome ?? []).reduce((s, r) => s + Number(r.amount), 0);
+  const spendByCategory = new Map<string, number>();
+  let expensesMTD = 0;
+  for (const t of monthTx ?? []) {
+    if (t.budget_category) {
+      spendByCategory.set(
+        t.budget_category,
+        (spendByCategory.get(t.budget_category) ?? 0) + Number(t.amount)
+      );
+      expensesMTD += Number(t.amount);
+    }
+  }
+  const nwChangeMTD =
+    monthSnaps && monthSnaps.length >= 2
+      ? Number(monthSnaps[monthSnaps.length - 1].net_worth) - Number(monthSnaps[0].net_worth)
+      : null;
 
   const accountList = (accounts ?? []) as Account[];
   const totals = netWorthTotals(accountList);
@@ -76,6 +125,82 @@ export default async function DashboardPage() {
           <div className="mt-5 grid gap-6 sm:grid-cols-2">
             <AccountGroup title="Assets" accounts={assets} />
             <AccountGroup title="Liabilities" accounts={liabilities} />
+          </div>
+        </section>
+
+        <section className="grid gap-4 sm:grid-cols-3">
+          <MetricCard
+            label="Income this month"
+            value={usd.format(incomeMTD)}
+            sub="goal $10,000/mo"
+          />
+          <MetricCard
+            label="Expenses this month"
+            value={usd.format(expensesMTD)}
+            sub="budgeted categories"
+          />
+          <MetricCard
+            label="Net worth change"
+            value={nwChangeMTD == null ? "—" : usd.format(nwChangeMTD)}
+            sub={nwChangeMTD == null ? "needs 2+ daily snapshots" : "this month"}
+          />
+        </section>
+
+        <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-medium">Connected banks</h2>
+            <div className="flex items-center gap-2">
+              {(plaidItems?.length ?? 0) > 0 && <SyncButton />}
+              <PlaidLinkButton />
+            </div>
+          </div>
+          {plaidItems?.length ? (
+            <ul className="space-y-1.5">
+              {plaidItems.map((p) => (
+                <li key={p.id} className="flex items-baseline gap-2 text-sm">
+                  <span>{p.institution_name ?? "Bank"}</span>
+                  <span className="ml-auto text-xs text-neutral-500">
+                    {p.last_synced
+                      ? `synced ${new Date(p.last_synced).toLocaleString()}`
+                      : "never synced"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-neutral-500">
+              Link Amex, Chase, Barclays, SoFi, and Vanguard — balances land in net worth and
+              transactions feed the budgets below.
+            </p>
+          )}
+        </section>
+
+        <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+          <h2 className="mb-3 text-sm font-medium">Budgets · this month</h2>
+          <div className="space-y-3">
+            {(budgets ?? []).map((b) => {
+              const spent = spendByCategory.get(b.category) ?? 0;
+              const limit = Number(b.monthly_limit);
+              const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
+              const over = spent > limit;
+              return (
+                <div key={b.category}>
+                  <div className="mb-1 flex items-baseline justify-between text-sm">
+                    <span>{b.category}</span>
+                    <span className={over ? "text-red-400" : "text-neutral-400"}>
+                      {usd.format(spent)} / {usd.format(limit)}
+                      {over && " — over"}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-neutral-800">
+                    <div
+                      className={`h-full rounded-full ${over ? "bg-red-400" : "bg-neutral-200"}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
 
@@ -130,6 +255,16 @@ export default async function DashboardPage() {
 
         <ChatPanel initialMessages={chatMessages} />
       </main>
+    </div>
+  );
+}
+
+function MetricCard({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
+      <p className="text-xs uppercase tracking-wider text-neutral-500">{label}</p>
+      <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
+      <p className="text-xs text-neutral-500">{sub}</p>
     </div>
   );
 }
