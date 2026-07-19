@@ -58,6 +58,21 @@ Running log per CLAUDE.md. Updated as of 2026-07-19 (Phase 0).
 5. Env var names follow PROJECT_SPEC §9. Supabase's newer "publishable"/"secret" API keys work fine in the anon/service-role slots.
 6. Next.js 16 renamed `middleware.ts` → `proxy.ts`; the single-user auth gate lives in `src/proxy.ts`.
 
+## Phase 1 implementation notes (2026-07-19)
+
+- Chat router: `POST /api/chat`, manual Claude tool loop (max 5 rounds), model from
+  `CLAUDE_MODEL` env (default `claude-fable-5`). Handles `refusal` stop reason.
+  Tools live: `update_manual_account`, `create_task`, `add_feature_request`.
+- Crons (`vercel.json`, UTC): daily snapshot 04:10 UTC (~00:10 ET); loan payment
+  on the **6th** at 14:00 UTC (autopay posts the 5th). Both require
+  `Authorization: Bearer $CRON_SECRET`. Loan cron is idempotent via
+  `metadata.last_applied` (YYYY-MM).
+- Migrations: `supabase/migrations/*.sql` applied by `npm run db:migrate`
+  (needs `SUPABASE_DB_URL`); tracked in a `_migrations` table. The 0001 seed
+  requires the owner auth user to exist and is `on conflict do nothing`.
+- Budgets/goals are seeded now but not yet displayed (budgets surface in
+  Phase 2, goals chart in Phase 3).
+
 ## Incident log
 
 - 2026-07-19: create-next-app's generated `CLAUDE.md` briefly overwrote the project `CLAUDE.md` during scaffolding; restored from the original content, with an added `@AGENTS.md` import (Next.js 16 guidance bundled by create-next-app).

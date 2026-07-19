@@ -1,49 +1,54 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { SignOutButton } from "@/components/sign-out-button";
+import { ChatPanel } from "@/components/chat-panel";
+import { netWorthTotals, isStale, usd, type Account } from "@/lib/finance";
 
-const modules = [
-  {
-    title: "Net worth",
-    phase: "Phase 1",
-    detail: "Accounts, daily snapshots, and the trend toward $100k.",
-  },
-  {
-    title: "Budget",
-    phase: "Phase 2",
-    detail: "Plaid transactions mapped to category limits.",
-  },
-  {
-    title: "Goals",
-    phase: "Phase 3",
-    detail: "$100k net worth and $10k/month by May 2027.",
-  },
-  {
-    title: "Health",
-    phase: "Phase 4",
-    detail: "Weight, blood pressure, macros, Oura, labs, DEXA.",
-  },
-  {
-    title: "Supplements",
-    phase: "Phase 5",
-    detail: "Take-today list, cycles, tolerance breaks.",
-  },
-  {
-    title: "Tasks",
-    phase: "Phase 5",
-    detail: "Voice tasks with commitments and the nag engine.",
-  },
-];
+export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
 
-  if (!user) {
-    redirect("/login");
-  }
+  const [{ data: accounts }, { data: tasks }, { data: features }, { data: chat }] =
+    await Promise.all([
+      supabase
+        .from("accounts")
+        .select("id, name, type, source, current_value, metadata, is_stale_after_days, last_updated")
+        .order("type")
+        .order("current_value", { ascending: false }),
+      supabase
+        .from("tasks")
+        .select("id, title, reason, priority, status, deadline")
+        .neq("status", "done")
+        .order("created_at", { ascending: false })
+        .limit(10),
+      supabase
+        .from("feature_requests")
+        .select("id, title, priority, status")
+        .eq("status", "open")
+        .order("created_at", { ascending: false })
+        .limit(10),
+      supabase
+        .from("chat_messages")
+        .select("id, role, content")
+        .order("created_at", { ascending: false })
+        .limit(30),
+    ]);
+
+  const accountList = (accounts ?? []) as Account[];
+  const totals = netWorthTotals(accountList);
+  const assets = accountList.filter((a) => a.type === "asset");
+  const liabilities = accountList.filter((a) => a.type === "liability");
+  const chatMessages = (chat ?? []).reverse() as {
+    id: string;
+    role: "user" | "assistant";
+    content: string;
+  }[];
+  const dbReady = accounts !== null;
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -52,37 +57,116 @@ export default async function DashboardPage() {
         <SignOutButton />
       </header>
 
-      <main className="flex-1 px-6 py-8">
-        <div className="mx-auto grid max-w-4xl gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {modules.map((m) => (
-            <div
-              key={m.title}
-              className="rounded-xl border border-neutral-800 bg-neutral-950 p-5"
-            >
-              <div className="mb-2 flex items-baseline justify-between">
-                <h2 className="text-sm font-medium">{m.title}</h2>
-                <span className="text-[10px] uppercase tracking-wider text-neutral-500">
-                  {m.phase}
-                </span>
-              </div>
-              <p className="text-xs leading-relaxed text-neutral-400">
-                {m.detail}
-              </p>
-            </div>
-          ))}
-        </div>
-      </main>
+      <main className="mx-auto w-full max-w-4xl flex-1 space-y-4 px-4 py-6 sm:px-6">
+        {!dbReady && (
+          <div className="rounded-xl border border-amber-900/60 bg-amber-950/30 p-4 text-sm text-amber-200">
+            Database tables not found — run the Phase 1 migration
+            (<code className="font-mono">npm run db:migrate</code>) and reload.
+          </div>
+        )}
 
-      <footer className="border-t border-neutral-800 px-6 py-4">
-        <div className="mx-auto max-w-4xl">
-          <input
-            type="text"
-            disabled
-            placeholder="Chat comes online in Phase 1 — talk to log anything."
-            className="w-full rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3 text-sm text-neutral-500 placeholder:text-neutral-600"
-          />
+        <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+          <p className="text-xs uppercase tracking-wider text-neutral-500">Net worth</p>
+          <p className="mt-1 text-4xl font-semibold tabular-nums">{usd.format(totals.netWorth)}</p>
+          <p className="mt-1 text-xs text-neutral-400">
+            {usd.format(totals.totalAssets)} assets · {usd.format(totals.totalLiabilities)}{" "}
+            liabilities · goal $100,000 by May 2027
+          </p>
+
+          <div className="mt-5 grid gap-6 sm:grid-cols-2">
+            <AccountGroup title="Assets" accounts={assets} />
+            <AccountGroup title="Liabilities" accounts={liabilities} />
+          </div>
+        </section>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+            <h2 className="mb-3 text-sm font-medium">
+              Open tasks{" "}
+              <span className="text-neutral-500">({tasks?.length ?? 0})</span>
+            </h2>
+            {tasks?.length ? (
+              <ul className="space-y-2">
+                {tasks.map((t) => (
+                  <li key={t.id} className="flex items-baseline gap-2 text-sm">
+                    <PriorityDot priority={t.priority} />
+                    <span>{t.title}</span>
+                    {t.deadline && (
+                      <span className="ml-auto shrink-0 text-xs text-neutral-500">
+                        {new Date(t.deadline).toLocaleDateString()}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-neutral-500">
+                Nothing yet — say &ldquo;add a task…&rdquo; in the chat.
+              </p>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+            <h2 className="mb-3 text-sm font-medium">
+              Feature ideas{" "}
+              <span className="text-neutral-500">({features?.length ?? 0})</span>
+            </h2>
+            {features?.length ? (
+              <ul className="space-y-2">
+                {features.map((f) => (
+                  <li key={f.id} className="flex items-baseline gap-2 text-sm">
+                    <PriorityDot priority={f.priority} />
+                    <span>{f.title}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-neutral-500">
+                Say &ldquo;add a feature idea…&rdquo; to build the backlog.
+              </p>
+            )}
+          </section>
         </div>
-      </footer>
+
+        <ChatPanel initialMessages={chatMessages} />
+      </main>
     </div>
   );
+}
+
+function AccountGroup({ title, accounts }: { title: string; accounts: Account[] }) {
+  return (
+    <div>
+      <h3 className="mb-2 text-xs uppercase tracking-wider text-neutral-500">{title}</h3>
+      {accounts.length === 0 && <p className="text-xs text-neutral-600">None</p>}
+      <ul className="space-y-1.5">
+        {accounts.map((a) => (
+          <li key={a.id} className="flex items-baseline gap-2 text-sm">
+            <span className="truncate">{a.name}</span>
+            {isStale(a) && (
+              <span
+                title={`Not updated since ${new Date(a.last_updated).toLocaleDateString()}`}
+                className="shrink-0 rounded bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-amber-400"
+              >
+                stale
+              </span>
+            )}
+            <span className="ml-auto shrink-0 tabular-nums text-neutral-300">
+              {usd.format(Number(a.current_value))}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PriorityDot({ priority }: { priority: string }) {
+  const color =
+    priority === "high"
+      ? "bg-red-400"
+      : priority === "low"
+        ? "bg-neutral-600"
+        : "bg-amber-400";
+  return <span className={`mt-1 inline-block h-2 w-2 shrink-0 rounded-full ${color}`} />;
 }
