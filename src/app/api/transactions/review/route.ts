@@ -21,9 +21,17 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
+  // Fetch pre-update state (splits need the old my_share for receivable math)
+  const { data: before } = await admin
+    .from("transactions")
+    .select("my_share")
+    .eq("user_id", user.id)
+    .eq("id", id)
+    .single();
   const { data: tx, error } = await admin
     .from("transactions")
-    .update({ budget_category: category, reviewed: true })
+    // A plain recategorization dissolves any prior split
+    .update({ budget_category: category, reviewed: true, my_share: null })
     .eq("user_id", user.id)
     .eq("id", id)
     .select("plaid_transaction_id, merchant, name, amount, date")
@@ -96,8 +104,11 @@ export async function POST(request: Request) {
       applied.add(txKey);
       newValue = Number(recv.current_value) + amt;
     } else if (category !== cfg.chargeCategory && applied.has(txKey)) {
+      // Subtract what was actually owed: full amount, or the friends' portion
+      // if this transaction had been split (amount − old my_share).
+      const owedPortion = amt - Number(before?.my_share ?? 0);
       applied.delete(txKey);
-      newValue = Math.max(0, Number(recv.current_value) - amt);
+      newValue = Math.max(0, Number(recv.current_value) - owedPortion);
     } else if (category === cfg.repayCategory && amt < 0) {
       // Their Venmo/Zelle marked manually as payback — treat as repayment
       newValue = Math.max(0, Number(recv.current_value) - Math.abs(amt));

@@ -41,6 +41,7 @@ export function TransactionList({
   const router = useRouter();
   const [rows, setRows] = useState(transactions);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [splitWays, setSplitWays] = useState<number | null>(null);
 
   const unreviewed = rows.filter((t) => !t.reviewed);
   const reviewed = rows.filter((t) => t.reviewed);
@@ -74,6 +75,7 @@ export function TransactionList({
         setRows((r) =>
           r.map((t) => (t.id === id ? { ...t, budget_category: category, reviewed: true } : t))
         );
+        setSplitWays(null);
         router.refresh();
       }
     } finally {
@@ -166,12 +168,32 @@ export function TransactionList({
   const done = total - unreviewed.length;
   const groups = groupCategories(categories);
 
+  async function saveSplit(id: string, ways: number, category: string | null) {
+    setSavingId(id);
+    try {
+      const res = await fetch("/api/transactions/split", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ways, budget_category: category }),
+      });
+      if (res.ok) {
+        setRows((r) =>
+          r.map((t) => (t.id === id ? { ...t, budget_category: category, reviewed: true } : t))
+        );
+        setSplitWays(null);
+        router.refresh();
+      }
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   function CategoryButton({ c, accent }: { c: string; accent?: "income" }) {
     if (!current) return null;
     const selected = current.budget_category === c;
     return (
       <button
-        onClick={() => save(current.id, c)}
+        onClick={() => (splitWays ? saveSplit(current.id, splitWays, c) : save(current.id, c))}
         disabled={savingId === current.id}
         className={`rounded-lg px-3 py-2 text-sm transition-colors disabled:opacity-40 ${
           selected
@@ -252,6 +274,29 @@ export function TransactionList({
               </div>
             </div>
           </div>
+          {current.amount > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-neutral-800 p-2">
+              <span className="text-xs text-neutral-500">Split between</span>
+              {[2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  onClick={() => setSplitWays(splitWays === n ? null : n)}
+                  className={`rounded-md px-2.5 py-1 text-xs ${
+                    splitWays === n
+                      ? "bg-white font-medium text-black"
+                      : "border border-neutral-700 text-neutral-300 hover:border-neutral-500"
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+              <span className="text-xs text-neutral-500">
+                {splitWays
+                  ? `people — your share $${(current.amount / splitWays).toFixed(2)}, friends owe $${(current.amount - current.amount / splitWays).toFixed(2)} → now tap a category for your share`
+                  : "people, then tap a category"}
+              </span>
+            </div>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               onClick={() => save(current.id, null)}

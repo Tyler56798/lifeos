@@ -63,7 +63,7 @@ export default async function DashboardPage() {
       .order("monthly_limit", { ascending: false, nullsFirst: false }),
     supabase
       .from("transactions")
-      .select("amount, budget_category")
+      .select("amount, budget_category, my_share")
       .gte("date", monthStart)
       .gt("amount", 0),
     supabase.from("income_events").select("amount, date"),
@@ -95,14 +95,16 @@ export default async function DashboardPage() {
   let variableSpend = 0;
   let uncategorizedSpend = 0;
   for (const t of monthTx ?? []) {
+    // Split charges count only my share; the rest is in 'Friends owe me'
+    const spend = Number(t.my_share ?? t.amount);
     if (t.budget_category && expenseCategories.has(t.budget_category)) {
       spendByCategory.set(
         t.budget_category,
-        (spendByCategory.get(t.budget_category) ?? 0) + Number(t.amount)
+        (spendByCategory.get(t.budget_category) ?? 0) + spend
       );
-      variableSpend += Number(t.amount);
+      variableSpend += spend;
     } else if (!t.budget_category) {
-      uncategorizedSpend += Number(t.amount);
+      uncategorizedSpend += spend;
     }
   }
   // Fixed budgets (rent) count as their flat monthly amount, never from
