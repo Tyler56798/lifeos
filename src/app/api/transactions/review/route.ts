@@ -73,30 +73,33 @@ export async function POST(request: Request) {
     await applyStudentLoanPayment(admin, user.id, Number(tx.amount), tx.date);
   }
 
-  // "Parents payback": charges add to the 'Parents owe me' receivable;
-  // repayment inflows (or un-marking) subtract. Idempotent via metadata.applied.
-  const RECEIVABLE = "Parents payback";
-  const { data: recv } = await admin
-    .from("accounts")
-    .select("id, current_value, metadata")
-    .eq("user_id", user.id)
-    .eq("name", "Parents owe me")
-    .maybeSingle();
-  if (recv) {
+  // Receivables (parents, friends): fronted charges add to the matching
+  // "... owe me" account; repayment inflows (or un-marking) subtract.
+  // Idempotent via metadata.applied.
+  const { RECEIVABLES } = await import("@/lib/plaid");
+  for (const cfg of RECEIVABLES) {
+    const { data: recv } = await admin
+      .from("accounts")
+      .select("id, current_value, metadata")
+      .eq("user_id", user.id)
+      .eq("name", cfg.account)
+      .maybeSingle();
+    if (!recv) continue;
+
     const meta = (recv.metadata ?? {}) as { applied?: string[] } & Record<string, unknown>;
     const applied = new Set(meta.applied ?? []);
     const txKey = tx.plaid_transaction_id;
     const amt = Number(tx.amount);
     let newValue: number | null = null;
 
-    if (category === RECEIVABLE && amt > 0 && !applied.has(txKey)) {
+    if (category === cfg.chargeCategory && amt > 0 && !applied.has(txKey)) {
       applied.add(txKey);
       newValue = Number(recv.current_value) + amt;
-    } else if (category !== RECEIVABLE && applied.has(txKey)) {
+    } else if (category !== cfg.chargeCategory && applied.has(txKey)) {
       applied.delete(txKey);
       newValue = Math.max(0, Number(recv.current_value) - amt);
-    } else if (category === RECEIVABLE && amt < 0) {
-      // Their Zelle marked manually as payback — treat as repayment
+    } else if (category === cfg.repayCategory && amt < 0) {
+      // Their Venmo/Zelle marked manually as payback — treat as repayment
       newValue = Math.max(0, Number(recv.current_value) - Math.abs(amt));
     }
 

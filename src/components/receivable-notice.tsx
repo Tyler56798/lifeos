@@ -8,11 +8,13 @@ export function ReceivableNotice({
   label,
   date,
   owed,
+  account,
 }: {
   amount: number;
   label: string;
   date: string;
   owed: number;
+  account: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -24,7 +26,7 @@ export function ReceivableNotice({
       await fetch("/api/receivable/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, account }),
       });
       router.refresh();
     } finally {

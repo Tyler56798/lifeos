@@ -179,20 +179,27 @@ export default async function DashboardPage() {
     .map((m, i) => ({ month: fmtMonth(m), value: monthEnd.get(m)! - monthEnd.get(monthKeys[i])! }))
     .slice(-12);
 
-  // Parents receivable: itemized breakdown + pending repayment confirmation
-  const receivable = (accounts ?? []).find((a) => a.name === "Parents owe me");
-  const recvMeta = (receivable?.metadata ?? {}) as {
+  // Receivables (parents, friends): itemized breakdown + pending confirmations
+  type RecvMeta = {
     applied?: string[];
     pending_clear?: { tx_id: string; amount: number; date: string; label: string };
   };
-  const appliedIds = recvMeta.applied ?? [];
-  const { data: owedItems } = appliedIds.length
-    ? await supabase
-        .from("transactions")
-        .select("id, date, merchant, name, amount")
-        .in("plaid_transaction_id", appliedIds)
-        .order("date", { ascending: false })
-    : { data: [] };
+  const receivableSections = [];
+  for (const name of ["Parents owe me", "Friends owe me"]) {
+    const account = (accounts ?? []).find((a) => a.name === name);
+    if (!account) continue;
+    const meta = (account.metadata ?? {}) as RecvMeta;
+    if (Number(account.current_value) <= 0 && !meta.pending_clear) continue;
+    const appliedIds = meta.applied ?? [];
+    const { data: items } = appliedIds.length
+      ? await supabase
+          .from("transactions")
+          .select("id, date, merchant, name, amount")
+          .in("plaid_transaction_id", appliedIds)
+          .order("date", { ascending: false })
+      : { data: [] };
+    receivableSections.push({ name, value: Number(account.current_value), meta, items: items ?? [] });
+  }
 
   const accountList = (accounts ?? []) as Account[];
   const totals = netWorthTotals(accountList);
@@ -307,27 +314,26 @@ export default async function DashboardPage() {
           )}
         </section>
 
-        {receivable && (Number(receivable.current_value) > 0 || recvMeta.pending_clear) && (
-          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+        {receivableSections.map((r) => (
+          <section key={r.name} className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
             <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="text-sm font-medium">Parents owe me</h2>
-              <span className="text-lg font-semibold tabular-nums">
-                {usd.format(Number(receivable.current_value))}
-              </span>
+              <h2 className="text-sm font-medium">{r.name}</h2>
+              <span className="text-lg font-semibold tabular-nums">{usd.format(r.value)}</span>
             </div>
-            {recvMeta.pending_clear && (
+            {r.meta.pending_clear && (
               <div className="mb-3">
                 <ReceivableNotice
-                  amount={recvMeta.pending_clear.amount}
-                  label={recvMeta.pending_clear.label}
-                  date={recvMeta.pending_clear.date}
-                  owed={Number(receivable.current_value)}
+                  amount={r.meta.pending_clear.amount}
+                  label={r.meta.pending_clear.label}
+                  date={r.meta.pending_clear.date}
+                  owed={r.value}
+                  account={r.name}
                 />
               </div>
             )}
-            {owedItems?.length ? (
+            {r.items.length ? (
               <ul className="space-y-1.5">
-                {owedItems.map((t) => (
+                {r.items.map((t) => (
                   <li key={t.id} className="flex items-baseline gap-2 text-sm">
                     <span className="w-20 shrink-0 text-xs text-neutral-500">{t.date}</span>
                     <span className="truncate">{t.merchant ?? t.name ?? "Unknown"}</span>
@@ -339,11 +345,11 @@ export default async function DashboardPage() {
               </ul>
             ) : (
               <p className="text-xs text-neutral-500">
-                Mark charges as &ldquo;Parents payback&rdquo; in the review flow to itemize them here.
+                Mark fronted charges in the review flow to itemize them here.
               </p>
             )}
           </section>
-        )}
+        ))}
 
         <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
           <div className="mb-3 flex items-center justify-between">

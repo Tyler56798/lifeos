@@ -327,59 +327,77 @@ export async function autoClearEarmarks(admin: Admin, userId: string) {
   }
 }
 
-// Detect the parents' repayment Zelle (they round, so ±$15 of the amount
-// owed) and flag it for the owner to APPROVE on the dashboard — it is not
-// cleared automatically.
+// Receivable configs: who owes the owner money, how their charges are marked,
+// how repayments are marked, and what a repayment transaction looks like.
+export const RECEIVABLES = [
+  {
+    account: "Parents owe me",
+    chargeCategory: "Parents payback",
+    repayCategory: "Parents payback",
+    repayPattern: /zelle/i,
+  },
+  {
+    account: "Friends owe me",
+    chargeCategory: "Friends owe me",
+    repayCategory: "Friends payback",
+    repayPattern: /venmo|zelle/i,
+  },
+] as const;
+
+// Detect repayment inflows (rounding-tolerant, ±$15 of the amount owed) and
+// flag them for the owner to APPROVE on the dashboard — never auto-cleared.
 export async function autoClearReceivables(admin: Admin, userId: string) {
-  const { data: recv } = await admin
-    .from("accounts")
-    .select("id, current_value, metadata, last_updated")
-    .eq("user_id", userId)
-    .eq("name", "Parents owe me")
-    .gt("current_value", 0)
-    .maybeSingle();
-  if (!recv) return;
+  for (const cfg of RECEIVABLES) {
+    const { data: recv } = await admin
+      .from("accounts")
+      .select("id, current_value, metadata, last_updated")
+      .eq("user_id", userId)
+      .eq("name", cfg.account)
+      .gt("current_value", 0)
+      .maybeSingle();
+    if (!recv) continue;
 
-  const owed = Number(recv.current_value);
-  const meta = (recv.metadata ?? {}) as {
-    cleared_txs?: string[];
-    ignored_txs?: string[];
-    pending_clear?: { tx_id: string };
-  } & Record<string, unknown>;
-  if (meta.pending_clear) return; // already awaiting the owner's decision
-  const skip = new Set([...(meta.cleared_txs ?? []), ...(meta.ignored_txs ?? [])]);
-  const since = new Date(new Date(recv.last_updated).getTime() - 3 * 86400000)
-    .toISOString()
-    .slice(0, 10);
+    const owed = Number(recv.current_value);
+    const meta = (recv.metadata ?? {}) as {
+      cleared_txs?: string[];
+      ignored_txs?: string[];
+      pending_clear?: { tx_id: string };
+    } & Record<string, unknown>;
+    if (meta.pending_clear) continue; // already awaiting the owner's decision
+    const skip = new Set([...(meta.cleared_txs ?? []), ...(meta.ignored_txs ?? [])]);
+    const since = new Date(new Date(recv.last_updated).getTime() - 3 * 86400000)
+      .toISOString()
+      .slice(0, 10);
 
-  const { data: inflows } = await admin
-    .from("transactions")
-    .select("id, plaid_transaction_id, name, merchant, amount, date")
-    .eq("user_id", userId)
-    .lt("amount", 0)
-    .gte("date", since);
-  const match = (inflows ?? []).find(
-    (t) =>
-      /zelle/i.test(`${t.name ?? ""} ${t.merchant ?? ""}`) &&
-      Math.abs(Math.abs(Number(t.amount)) - owed) <= 15 &&
-      !skip.has(t.plaid_transaction_id)
-  );
-  if (!match) return;
+    const { data: inflows } = await admin
+      .from("transactions")
+      .select("id, plaid_transaction_id, name, merchant, amount, date")
+      .eq("user_id", userId)
+      .lt("amount", 0)
+      .gte("date", since);
+    const match = (inflows ?? []).find(
+      (t) =>
+        cfg.repayPattern.test(`${t.name ?? ""} ${t.merchant ?? ""}`) &&
+        Math.abs(Math.abs(Number(t.amount)) - owed) <= 15 &&
+        !skip.has(t.plaid_transaction_id)
+    );
+    if (!match) continue;
 
-  await admin
-    .from("accounts")
-    .update({
-      metadata: {
-        ...meta,
-        pending_clear: {
-          tx_id: match.plaid_transaction_id,
-          amount: Math.abs(Number(match.amount)),
-          date: match.date,
-          label: match.merchant ?? match.name ?? "Zelle",
+    await admin
+      .from("accounts")
+      .update({
+        metadata: {
+          ...meta,
+          pending_clear: {
+            tx_id: match.plaid_transaction_id,
+            amount: Math.abs(Number(match.amount)),
+            date: match.date,
+            label: match.merchant ?? match.name ?? "payment",
+          },
         },
-      },
-    })
-    .eq("id", recv.id);
+      })
+      .eq("id", recv.id);
+  }
 }
 
 // Apply a real student-loan payment (e.g. a UAS transaction) to the formula

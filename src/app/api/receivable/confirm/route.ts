@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { getOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { RECEIVABLES } from "@/lib/plaid";
 
-// Approve or dismiss a detected parents-repayment Zelle.
+// Approve or dismiss a detected repayment (parents or friends).
 export async function POST(request: Request) {
   const user = await getOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -12,13 +13,14 @@ export async function POST(request: Request) {
   if (action !== "approve" && action !== "dismiss") {
     return NextResponse.json({ error: "action must be approve or dismiss" }, { status: 400 });
   }
+  const cfg = RECEIVABLES.find((r) => r.account === body?.account) ?? RECEIVABLES[0];
 
   const admin = createAdminClient();
   const { data: recv } = await admin
     .from("accounts")
     .select("id, current_value, metadata")
     .eq("user_id", user.id)
-    .eq("name", "Parents owe me")
+    .eq("name", cfg.account)
     .maybeSingle();
   const meta = (recv?.metadata ?? {}) as {
     pending_clear?: { tx_id: string };
@@ -49,7 +51,7 @@ export async function POST(request: Request) {
       .insert({ user_id: user.id, account_id: recv.id, value: 0 });
     await admin
       .from("transactions")
-      .update({ budget_category: "Parents payback", reviewed: true })
+      .update({ budget_category: cfg.repayCategory, reviewed: true })
       .eq("user_id", user.id)
       .eq("plaid_transaction_id", txId);
   } else {
