@@ -1,4 +1,5 @@
 import { LoginForm } from "./login-form";
+import { supabaseConfigured } from "@/lib/supabase/config";
 
 export const metadata = { title: "Sign in — LifeOS" };
 
@@ -10,8 +11,22 @@ export default function LoginPage() {
         <p className="mb-8 text-sm text-neutral-400">
           Private dashboard. Owner sign-in only.
         </p>
-        <LoginForm />
+        {supabaseConfigured() ? <LoginForm /> : <SetupNotice />}
       </div>
     </main>
+  );
+}
+
+function SetupNotice() {
+  return (
+    <div className="rounded-xl border border-amber-900/60 bg-amber-950/30 p-4 text-sm leading-relaxed text-amber-200">
+      <p className="mb-2 font-medium">Supabase isn&apos;t configured yet.</p>
+      <p className="text-amber-200/80">
+        Fill in <code className="font-mono">NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
+        <code className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in{" "}
+        <code className="font-mono">.env.local</code>, then restart the dev
+        server.
+      </p>
+    </div>
   );
 }
