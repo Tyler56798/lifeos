@@ -173,13 +173,64 @@ export function SimpleLine({
   );
 }
 
-// Body fat: solid dots = verified DEXA measurements; dashed line = estimate
-// interpolated from weight change (lean mass assumed constant since the last
-// scan). Distinguishing verified from estimated is the point of this chart.
+// Custom tooltip that also surfaces DEXA notes attached to a data point.
+const SERIES_LABELS: Record<string, string> = {
+  estimate: "Estimate",
+  verified: "DEXA (verified)",
+  leanEst: "Lean (est.)",
+  fatEst: "Fat (est.)",
+  leanVerified: "Lean (DEXA)",
+  fatVerified: "Fat (DEXA)",
+};
+
+function NoteTooltip({
+  active,
+  payload,
+  label,
+  unit,
+}: {
+  active?: boolean;
+  payload?: { dataKey?: string | number; value?: number | string; payload?: { note?: string | null } }[];
+  label?: string;
+  unit?: string;
+}) {
+  if (!active || !payload?.length) return null;
+  const entries = payload.filter((p) => p.value != null);
+  if (!entries.length) return null;
+  const note = entries[0]?.payload?.note;
+  return (
+    <div
+      style={{
+        backgroundColor: "#171717",
+        border: "1px solid #404040",
+        borderRadius: 8,
+        fontSize: 12,
+        color: "#ededed",
+        padding: "8px 10px",
+        maxWidth: 260,
+      }}
+    >
+      <p style={{ color: "#a3a3a3", marginBottom: 4 }}>{label}</p>
+      {entries.map((p, i) => (
+        <p key={i}>
+          {SERIES_LABELS[String(p.dataKey)] ?? p.dataKey}: {Number(p.value).toFixed(1)}
+          {unit ?? ""}
+        </p>
+      ))}
+      {note && (
+        <p style={{ marginTop: 4, fontStyle: "italic", color: "#d4b483" }}>&ldquo;{note}&rdquo;</p>
+      )}
+    </div>
+  );
+}
+
+// Body fat: amber line+dots = verified DEXA measurements (connected); dashed
+// blue line = estimate interpolated from weight change (lean mass assumed
+// constant since the last scan). Hover shows any note on the scan.
 export function BodyFatChart({
   points,
 }: {
-  points: { date: string; estimate: number | null; verified: number | null }[];
+  points: { date: string; estimate: number | null; verified: number | null; note?: string | null }[];
 }) {
   if (!points.length) {
     return (
@@ -208,13 +259,7 @@ export function BodyFatChart({
             domain={["auto", "auto"]}
             tickFormatter={(v: number) => `${v}%`}
           />
-          <Tooltip
-            contentStyle={tooltipStyle}
-            formatter={(value, name) => [
-              `${Number(value).toFixed(1)}%`,
-              name === "verified" ? "DEXA (verified)" : "Estimate",
-            ]}
-          />
+          <Tooltip content={<NoteTooltip unit="%" />} />
           <Line
             type="monotone"
             dataKey="estimate"
@@ -228,9 +273,10 @@ export function BodyFatChart({
             type="monotone"
             dataKey="verified"
             stroke={TARGET}
-            strokeWidth={0}
+            strokeWidth={2}
             dot={{ r: 5, fill: TARGET, strokeWidth: 0 }}
-            connectNulls={false}
+            activeDot={{ r: 6 }}
+            connectNulls
           />
         </LineChart>
       </ResponsiveContainer>
@@ -252,6 +298,7 @@ export function BodyCompChart({
     fatEst: number | null;
     leanVerified: number | null;
     fatVerified: number | null;
+    note?: string | null;
   }[];
 }) {
   if (!points.length) {
@@ -293,24 +340,11 @@ export function BodyCompChart({
               domain={["auto", "auto"]}
               tickFormatter={(v: number) => `${v}`}
             />
-            <Tooltip
-              contentStyle={tooltipStyle}
-              formatter={(value, name) => {
-                const label =
-                  name === "leanEst"
-                    ? "Lean (est.)"
-                    : name === "fatEst"
-                      ? "Fat (est.)"
-                      : name === "leanVerified"
-                        ? "Lean (DEXA)"
-                        : "Fat (DEXA)";
-                return [`${Number(value).toFixed(1)} lb`, label];
-              }}
-            />
+            <Tooltip content={<NoteTooltip unit=" lb" />} />
             <Line type="monotone" dataKey="leanEst" stroke={LEAN} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
             <Line type="monotone" dataKey="fatEst" stroke={FAT} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
-            <Line type="monotone" dataKey="leanVerified" stroke={LEAN} strokeWidth={0} dot={{ r: 5, fill: LEAN, strokeWidth: 0 }} connectNulls={false} />
-            <Line type="monotone" dataKey="fatVerified" stroke={FAT} strokeWidth={0} dot={{ r: 5, fill: FAT, strokeWidth: 0 }} connectNulls={false} />
+            <Line type="monotone" dataKey="leanVerified" stroke={LEAN} strokeWidth={2} dot={{ r: 5, fill: LEAN, strokeWidth: 0 }} activeDot={{ r: 6 }} connectNulls />
+            <Line type="monotone" dataKey="fatVerified" stroke={FAT} strokeWidth={2} dot={{ r: 5, fill: FAT, strokeWidth: 0 }} activeDot={{ r: 6 }} connectNulls />
           </LineChart>
         </ResponsiveContainer>
       </div>

@@ -64,13 +64,19 @@ export default async function HealthPage() {
   // Body-fat series: DEXA points verified; between/after scans estimate from
   // weight assuming lean mass constant since the last scan.
   const dexaList = (dexas ?? []).filter((d) => d.date && d.body_fat_pct != null);
-  const bodyFatPoints: { date: string; estimate: number | null; verified: number | null }[] = [];
+  const bodyFatPoints: {
+    date: string;
+    estimate: number | null;
+    verified: number | null;
+    note?: string | null;
+  }[] = [];
   const bodyCompPoints: {
     date: string;
     leanEst: number | null;
     fatEst: number | null;
     leanVerified: number | null;
     fatVerified: number | null;
+    note?: string | null;
   }[] = [];
   if (dexaList.length) {
     const weightByDate = (weights ?? []).map((w) => ({ date: String(w.date), value: Number(w.value) }));
@@ -85,6 +91,7 @@ export default async function HealthPage() {
         date: fmtDay(w.date),
         estimate: Number(estBf.toFixed(1)),
         verified: exact ? Number(exact.body_fat_pct) : null,
+        note: exact?.note ?? null,
       });
       bodyCompPoints.push({
         date: fmtDay(w.date),
@@ -92,6 +99,7 @@ export default async function HealthPage() {
         fatEst: Number(fatMass.toFixed(1)),
         leanVerified: exact?.lean_mass_lb != null ? Number(exact.lean_mass_lb) : null,
         fatVerified: exact?.fat_mass_lb != null ? Number(exact.fat_mass_lb) : null,
+        note: exact?.note ?? null,
       });
     }
     for (const d of dexaList) {
@@ -100,6 +108,7 @@ export default async function HealthPage() {
           date: fmtDay(String(d.date)),
           estimate: null,
           verified: Number(d.body_fat_pct),
+          note: d.note ?? null,
         });
         bodyCompPoints.push({
           date: fmtDay(String(d.date)),
@@ -107,6 +116,7 @@ export default async function HealthPage() {
           fatEst: null,
           leanVerified: d.lean_mass_lb != null ? Number(d.lean_mass_lb) : null,
           fatVerified: d.fat_mass_lb != null ? Number(d.fat_mass_lb) : null,
+          note: d.note ?? null,
         });
       }
     }
@@ -138,6 +148,38 @@ export default async function HealthPage() {
     ouraRows
       .filter((r) => r[key] != null)
       .map((r) => ({ date: fmtOuraDay(String(r.date)), value: Number(r[key]) }));
+
+  // Monthly averages — improvement over time, as far back as the data goes
+  const fmtMonthLabel = (m: string) => {
+    const dt = new Date(m + "-15T12:00:00");
+    return `${dt.toLocaleDateString("en-US", { month: "short" })} '${String(dt.getFullYear()).slice(2)}`;
+  };
+  const monthlyAvg = (pairs: { m: string; v: number }[]) => {
+    const agg = new Map<string, { s: number; n: number }>();
+    for (const { m, v } of pairs) {
+      const a = agg.get(m) ?? { s: 0, n: 0 };
+      a.s += v;
+      a.n++;
+      agg.set(m, a);
+    }
+    return [...agg.entries()]
+      .sort()
+      .map(([m, a]) => ({ date: fmtMonthLabel(m), value: Number((a.s / a.n).toFixed(1)) }));
+  };
+  const ouraMonthly = (key: "readiness" | "sleep_score" | "hrv" | "resting_hr" | "total_sleep_hours") =>
+    monthlyAvg(
+      ouraRows
+        .filter((r) => r[key] != null)
+        .map((r) => ({ m: String(r.date).slice(0, 7), v: Number(r[key]) }))
+    );
+  const monthlyMetrics = [
+    { label: "Weight (avg lb)", data: monthlyAvg((weights ?? []).map((w) => ({ m: String(w.date).slice(0, 7), v: Number(w.value) }))), unit: "lb" },
+    { label: "Readiness (avg)", data: ouraMonthly("readiness"), unit: "" },
+    { label: "Sleep score (avg)", data: ouraMonthly("sleep_score"), unit: "" },
+    { label: "HRV (avg ms)", data: ouraMonthly("hrv"), unit: "ms" },
+    { label: "Resting HR (avg bpm)", data: ouraMonthly("resting_hr"), unit: "bpm" },
+    { label: "Total sleep (avg h)", data: ouraMonthly("total_sleep_hours"), unit: "h" },
+  ].filter((mtr) => mtr.data.length >= 2);
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -321,6 +363,25 @@ export default async function HealthPage() {
             )}
           </section>
         </div>
+
+        {monthlyMetrics.length > 0 && (
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
+            <h2 className="mb-3 text-sm font-medium">
+              Monthly averages{" "}
+              <span className="text-neutral-500">— trend over everything on record</span>
+            </h2>
+            <div className="grid gap-5 sm:grid-cols-2">
+              {monthlyMetrics.map((mtr) => (
+                <div key={mtr.label}>
+                  <h3 className="mb-1.5 text-xs uppercase tracking-wider text-neutral-500">
+                    {mtr.label}
+                  </h3>
+                  <SimpleLine data={mtr.data} valueLabel={mtr.label} unit={mtr.unit} />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
           <div className="mb-3 flex items-center justify-between">
