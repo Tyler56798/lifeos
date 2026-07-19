@@ -1,5 +1,6 @@
 {
   "crons": [
+    { "path": "/api/cron/plaid-sync", "schedule": "50 3 * * *" },
     { "path": "/api/cron/daily-snapshot", "schedule": "10 4 * * *" },
     { "path": "/api/cron/loan-payment", "schedule": "0 14 6 * *" }
   ]
