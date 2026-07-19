@@ -14,6 +14,17 @@ export async function POST(request: Request) {
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
 
   const admin = createAdminClient();
+  // Guard: already flagged → don't create a duplicate task
+  const { data: existing } = await admin
+    .from("transactions")
+    .select("refund_status")
+    .eq("user_id", user.id)
+    .eq("id", id)
+    .single();
+  if (existing?.refund_status) {
+    return NextResponse.json({ ok: true, already: existing.refund_status });
+  }
+
   const { data: tx, error } = await admin
     .from("transactions")
     .update({ refund_status: "pending" })

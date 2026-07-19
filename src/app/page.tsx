@@ -126,34 +126,46 @@ export default async function DashboardPage() {
     dayKeys.length >= 2
       ? (new Date(dayKeys[dayKeys.length - 1]).getTime() - new Date(dayKeys[0]).getTime()) / 86400000
       : 0;
-  const fmtDay = (d: string) =>
-    new Date(d + "T12:00:00").toLocaleDateString("en-US", spanDays > 200
-      ? { month: "short", year: "2-digit" }
-      : { month: "short", day: "numeric" });
+  const fmtDay = (d: string) => {
+    const dt = new Date(d + "T12:00:00");
+    if (spanDays > 200) {
+      // "Sep '22" — apostrophe so the year never reads as a day-of-month
+      return `${dt.toLocaleDateString("en-US", { month: "short" })} '${String(dt.getFullYear()).slice(2)}`;
+    }
+    return dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  };
   const nwPoints = dayKeys.map((d) => ({ date: fmtDay(d), netWorth: byDay.get(d)! }));
 
-  // Linear projection toward the $100k goal (last 90 daily points)
+  // Exponential-pace projection toward the $100k goal: fit ln(net worth) over
+  // the last ~2 years so compounding growth (not the 4-year average) sets the
+  // pace, weighted naturally toward the recent trajectory.
   const GOAL_VALUE = 100000;
   const GOAL_DATE = "May 31, 2027";
   let projection: { date: string; onTrack: boolean } | null = null;
   {
-    const recent = dayKeys.slice(-90);
+    const cutoff = Date.now() / 86400000 - 730;
+    const recent = dayKeys.filter(
+      (d) => new Date(d).getTime() / 86400000 >= cutoff && byDay.get(d)! > 0
+    );
     if (recent.length >= 5) {
       const xs = recent.map((d) => new Date(d).getTime() / 86400000);
-      const ys = recent.map((d) => byDay.get(d)!);
+      const ys = recent.map((d) => Math.log(byDay.get(d)!));
       const n = xs.length;
       const mx = xs.reduce((a, b) => a + b, 0) / n;
       const my = ys.reduce((a, b) => a + b, 0) / n;
-      const slope =
+      const growthRate =
         xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0) /
-        (xs.reduce((s, x) => s + (x - mx) ** 2, 0) || 1);
-      if (slope > 0.01) {
-        const daysToGoal = (GOAL_VALUE - ys[n - 1]) / slope;
+        (xs.reduce((s, x) => s + (x - mx) ** 2, 0) || 1); // per-day log growth
+      const currentNw = byDay.get(recent[recent.length - 1])!;
+      if (growthRate > 0.00001 && currentNw < GOAL_VALUE) {
+        const daysToGoal = Math.log(GOAL_VALUE / currentNw) / growthRate;
         const eta = new Date((xs[n - 1] + daysToGoal) * 86400000);
         projection = {
           date: eta.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }),
           onTrack: eta.getTime() <= new Date("2027-05-31").getTime(),
         };
+      } else if (currentNw >= GOAL_VALUE) {
+        projection = { date: "already there", onTrack: true };
       }
     }
   }
@@ -162,8 +174,10 @@ export default async function DashboardPage() {
   // Months before app tracking (July 2026) use NW change as the income proxy
   // (owner convention); real income_events take over from July 2026.
   const TRACKING_MONTH = "2026-07";
-  const fmtMonth = (m: string) =>
-    new Date(m + "-15T12:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+  const fmtMonth = (m: string) => {
+    const dt = new Date(m + "-15T12:00:00");
+    return `${dt.toLocaleDateString("en-US", { month: "short" })} '${String(dt.getFullYear()).slice(2)}`;
+  };
 
   const monthEnd = new Map<string, number>();
   for (const d of dayKeys) monthEnd.set(d.slice(0, 7), byDay.get(d)!);
@@ -181,8 +195,13 @@ export default async function DashboardPage() {
     const m = String(r.date).slice(0, 7);
     incomeByMonth.set(m, (incomeByMonth.get(m) ?? 0) + Number(r.amount));
   }
+  // One-off corrections to the pre-tracking income proxy: gifts that moved
+  // net worth but were never income (the truck from Dad, Aug 2025).
+  const INCOME_PROXY_ADJUSTMENTS: Record<string, number> = { "2025-08": -23200 };
   const incomeCombined = new Map<string, number>();
-  for (const [m, v] of changeByMonth) if (m < TRACKING_MONTH) incomeCombined.set(m, v);
+  for (const [m, v] of changeByMonth) {
+    if (m < TRACKING_MONTH) incomeCombined.set(m, v + (INCOME_PROXY_ADJUSTMENTS[m] ?? 0));
+  }
   for (const [m, v] of incomeByMonth) if (m >= TRACKING_MONTH) incomeCombined.set(m, v);
   const incomeBars = [...incomeCombined.entries()]
     .sort()
