@@ -100,6 +100,14 @@ Running log per CLAUDE.md. Updated as of 2026-07-19 (Phase 0).
   KBB scraper decision deferred to Phase 4 (worth revisiting: formula-based
   depreciation may beat scraping).
 
+## Tracking boundaries (owner-set, 2026-07-19)
+
+- **Transactions tracked from 2026-07-01** (`TRACKING_START` in src/lib/plaid.ts).
+  Plaid's initial history backfill was purged; sync drops anything earlier.
+- Pre-app months come from the owner's historical net-worth import (monthly,
+  since ~Nov 2022). For those months, **net-worth change = net income proxy**
+  on the income chart; real income_events take over from July 2026.
+
 ## Incident log
 
 - 2026-07-19: create-next-app's generated `CLAUDE.md` briefly overwrote the project `CLAUDE.md` during scaffolding; restored from the original content, with an added `@AGENTS.md` import (Next.js 16 guidance bundled by create-next-app).
