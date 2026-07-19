@@ -93,6 +93,7 @@ export default async function DashboardPage() {
   );
   const spendByCategory = new Map<string, number>();
   let variableSpend = 0;
+  let uncategorizedSpend = 0;
   for (const t of monthTx ?? []) {
     if (t.budget_category && expenseCategories.has(t.budget_category)) {
       spendByCategory.set(
@@ -100,6 +101,8 @@ export default async function DashboardPage() {
         (spendByCategory.get(t.budget_category) ?? 0) + Number(t.amount)
       );
       variableSpend += Number(t.amount);
+    } else if (!t.budget_category) {
+      uncategorizedSpend += Number(t.amount);
     }
   }
   // Fixed budgets (rent) count as their flat monthly amount, never from
@@ -302,11 +305,22 @@ export default async function DashboardPage() {
         </div>
 
         <section className="grid gap-4 sm:grid-cols-3">
-          <MetricCard
-            label="Income this month"
-            value={usd.format(incomeMTD)}
-            sub="goal $10,000/mo"
-          />
+          <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
+            <p className="text-xs uppercase tracking-wider text-neutral-500">Income this month</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">
+              {usd.format(incomeMTD)}
+              <span className="text-sm font-normal text-neutral-500"> / $10,000</span>
+            </p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-neutral-800">
+              <div
+                className="h-full rounded-full bg-emerald-500"
+                style={{ width: `${Math.min(100, (incomeMTD / 10000) * 100)}%` }}
+              />
+            </div>
+            <p className="mt-1 text-xs text-neutral-500">
+              {Math.min(100, Math.round((incomeMTD / 10000) * 100))}% of the monthly goal
+            </p>
+          </div>
           <MetricCard
             label="Expenses this month"
             value={usd.format(expensesMTD)}
@@ -447,6 +461,32 @@ export default async function DashboardPage() {
                   </div>
                 );
               })}
+            {uncategorizedSpend > 0 && (
+              <div className="flex items-baseline justify-between text-sm">
+                <span className="text-neutral-400">
+                  Uncategorized{" "}
+                  <Link
+                    href="/transactions"
+                    className="text-xs underline underline-offset-2 hover:text-neutral-200"
+                  >
+                    review →
+                  </Link>
+                </span>
+                <span className="text-neutral-400">{usd.format(uncategorizedSpend)}</span>
+              </div>
+            )}
+            <div className="mt-1 flex items-baseline justify-between border-t border-neutral-800 pt-2 text-sm font-medium">
+              <span>Total spent this month</span>
+              <span className="tabular-nums">
+                {usd.format(expensesMTD)}
+                {uncategorizedSpend > 0 && (
+                  <span className="text-xs font-normal text-neutral-500">
+                    {" "}
+                    + {usd.format(uncategorizedSpend)} uncategorized
+                  </span>
+                )}
+              </span>
+            </div>
           </div>
         </section>
 
