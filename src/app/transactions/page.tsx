@@ -16,7 +16,7 @@ export default async function TransactionsPage() {
   const [{ data: transactions }, { data: budgets }, { data: accounts }] = await Promise.all([
     supabase
       .from("transactions")
-      .select("id, date, name, merchant, amount, plaid_category, budget_category, reviewed, pending, account_id")
+      .select("id, date, name, merchant, amount, plaid_category, budget_category, reviewed, pending, refund_status, account_id")
       .order("date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(150),

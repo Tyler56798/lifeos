@@ -57,8 +57,8 @@ export default async function DashboardPage() {
       .limit(30),
     supabase
       .from("budgets")
-      .select("category, monthly_limit, is_fixed")
-      .order("monthly_limit", { ascending: false }),
+      .select("category, monthly_limit, behavior")
+      .order("monthly_limit", { ascending: false, nullsFirst: false }),
     supabase
       .from("transactions")
       .select("amount, budget_category")
@@ -81,13 +81,15 @@ export default async function DashboardPage() {
   ]);
 
   const incomeMTD = (monthIncome ?? []).reduce((s, r) => s + Number(r.amount), 0);
-  const fixedCategories = new Set(
-    (budgets ?? []).filter((b) => b.is_fixed).map((b) => b.category)
+  // Only behavior='expense' categories count toward spending; transfers,
+  // passthroughs (rent received, friends payback), business, and refunds don't.
+  const expenseCategories = new Set(
+    (budgets ?? []).filter((b) => b.behavior === "expense").map((b) => b.category)
   );
   const spendByCategory = new Map<string, number>();
   let variableSpend = 0;
   for (const t of monthTx ?? []) {
-    if (t.budget_category && !fixedCategories.has(t.budget_category)) {
+    if (t.budget_category && expenseCategories.has(t.budget_category)) {
       spendByCategory.set(
         t.budget_category,
         (spendByCategory.get(t.budget_category) ?? 0) + Number(t.amount)
@@ -98,8 +100,8 @@ export default async function DashboardPage() {
   // Fixed budgets (rent) count as their flat monthly amount, never from
   // transactions — the owner fronts the full check and is repaid.
   const fixedSpend = (budgets ?? [])
-    .filter((b) => b.is_fixed)
-    .reduce((s, b) => s + Number(b.monthly_limit), 0);
+    .filter((b) => b.behavior === "fixed")
+    .reduce((s, b) => s + Number(b.monthly_limit ?? 0), 0);
   const expensesMTD = variableSpend + fixedSpend;
   const nwChangeMTD =
     monthSnaps && monthSnaps.length >= 2
@@ -206,42 +208,54 @@ export default async function DashboardPage() {
             </Link>
           </div>
           <div className="space-y-3">
-            {(budgets ?? []).map((b) => {
-              const limit = Number(b.monthly_limit);
-              if (b.is_fixed) {
-                return (
-                  <div key={b.category} className="flex items-baseline justify-between text-sm">
-                    <span>{b.category}</span>
-                    <span className="text-neutral-400">
-                      {usd.format(limit)}/mo{" "}
-                      <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-neutral-400">
-                        fixed
+            {(budgets ?? [])
+              .filter((b) => b.behavior === "fixed" || b.behavior === "expense")
+              .map((b) => {
+                const limit = b.monthly_limit == null ? null : Number(b.monthly_limit);
+                if (b.behavior === "fixed") {
+                  return (
+                    <div key={b.category} className="flex items-baseline justify-between text-sm">
+                      <span>{b.category}</span>
+                      <span className="text-neutral-400">
+                        {usd.format(limit ?? 0)}/mo{" "}
+                        <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-neutral-400">
+                          fixed
+                        </span>
                       </span>
-                    </span>
+                    </div>
+                  );
+                }
+                const spent = spendByCategory.get(b.category) ?? 0;
+                if (limit == null) {
+                  // Tracked category without a limit — plain running total
+                  if (spent === 0) return null;
+                  return (
+                    <div key={b.category} className="flex items-baseline justify-between text-sm">
+                      <span>{b.category}</span>
+                      <span className="text-neutral-400">{usd.format(spent)}</span>
+                    </div>
+                  );
+                }
+                const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
+                const over = spent > limit;
+                return (
+                  <div key={b.category}>
+                    <div className="mb-1 flex items-baseline justify-between text-sm">
+                      <span>{b.category}</span>
+                      <span className={over ? "text-red-400" : "text-neutral-400"}>
+                        {usd.format(spent)} / {usd.format(limit)}
+                        {over && " — over"}
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-neutral-800">
+                      <div
+                        className={`h-full rounded-full ${over ? "bg-red-400" : "bg-neutral-200"}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
                   </div>
                 );
-              }
-              const spent = spendByCategory.get(b.category) ?? 0;
-              const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
-              const over = spent > limit;
-              return (
-                <div key={b.category}>
-                  <div className="mb-1 flex items-baseline justify-between text-sm">
-                    <span>{b.category}</span>
-                    <span className={over ? "text-red-400" : "text-neutral-400"}>
-                      {usd.format(spent)} / {usd.format(limit)}
-                      {over && " — over"}
-                    </span>
-                  </div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-neutral-800">
-                    <div
-                      className={`h-full rounded-full ${over ? "bg-red-400" : "bg-neutral-200"}`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+              })}
           </div>
         </section>
 

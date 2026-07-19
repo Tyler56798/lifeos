@@ -37,6 +37,22 @@ export function budgetCategoryFor(plaidPrimary: string | null | undefined): stri
   return BUDGET_MAP[plaidPrimary] ?? null;
 }
 
+const TRANSFER_NAME_RE =
+  /payment thank you|mobile payment|autopay|e-?payment|online payment|ach pmt/i;
+
+// Internal money movement (credit-card payments, savings↔checking, Vanguard
+// deposits) — classification "Transfer", excluded from all money math.
+export function isTransfer(plaidPrimary: string | null | undefined, label: string): boolean {
+  if (
+    plaidPrimary === "TRANSFER_IN" ||
+    plaidPrimary === "TRANSFER_OUT" ||
+    plaidPrimary === "LOAN_PAYMENTS"
+  ) {
+    return true;
+  }
+  return TRANSFER_NAME_RE.test(label);
+}
+
 type Admin = ReturnType<typeof createAdminClient>;
 
 export type PlaidItemRow = {
@@ -96,6 +112,13 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
     .eq("plaid_item_id", item.id);
   const acctMap = new Map((accts ?? []).map((a) => [a.plaid_account_id, a.id]));
 
+  // Learned merchant → category rules from the review flow
+  const { data: ruleRows } = await admin
+    .from("category_rules")
+    .select("matcher, budget_category")
+    .eq("user_id", item.user_id);
+  const rules = new Map((ruleRows ?? []).map((r) => [r.matcher, r.budget_category]));
+
   while (hasMore) {
     const { data } = await client.transactionsSync({
       access_token: accessToken,
@@ -103,7 +126,34 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
       count: 500,
     });
 
-    const upsertRows = [...data.added, ...data.modified].map((t: Transaction) => ({
+    const incoming = [...data.added, ...data.modified];
+
+    // Never clobber a category the owner already reviewed (modified txs
+    // re-arrive from Plaid when they settle).
+    const ids = incoming.map((t) => t.transaction_id);
+    const { data: reviewedRows } = ids.length
+      ? await admin
+          .from("transactions")
+          .select("plaid_transaction_id")
+          .in("plaid_transaction_id", ids)
+          .eq("reviewed", true)
+      : { data: [] };
+    const reviewedIds = new Set((reviewedRows ?? []).map((r) => r.plaid_transaction_id));
+
+    const classify = (t: Transaction): { category: string | null; reviewed: boolean } => {
+      const label = `${t.name ?? ""} ${t.merchant_name ?? ""}`;
+      const matcher = (t.merchant_name ?? t.name ?? "").toLowerCase().trim();
+      if (rules.has(matcher)) return { category: rules.get(matcher) ?? null, reviewed: true };
+      if (isTransfer(t.personal_finance_category?.primary, label)) {
+        return { category: "Transfer", reviewed: true };
+      }
+      return {
+        category: budgetCategoryFor(t.personal_finance_category?.primary),
+        reviewed: false,
+      };
+    };
+
+    const baseRow = (t: Transaction) => ({
       user_id: item.user_id,
       account_id: acctMap.get(t.account_id) ?? null,
       plaid_transaction_id: t.transaction_id,
@@ -112,13 +162,26 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
       merchant: t.merchant_name ?? null,
       amount: t.amount,
       plaid_category: t.personal_finance_category?.primary ?? null,
-      budget_category: budgetCategoryFor(t.personal_finance_category?.primary),
       pending: t.pending,
-    }));
-    if (upsertRows.length) {
-      await admin.from("transactions").upsert(upsertRows, { onConflict: "plaid_transaction_id" });
-      added += data.added.length;
+    });
+
+    const freshRows = incoming
+      .filter((t) => !reviewedIds.has(t.transaction_id))
+      .map((t) => {
+        const { category, reviewed } = classify(t);
+        return { ...baseRow(t), budget_category: category, reviewed };
+      });
+    const settledRows = incoming
+      .filter((t) => reviewedIds.has(t.transaction_id))
+      .map(baseRow);
+
+    if (freshRows.length) {
+      await admin.from("transactions").upsert(freshRows, { onConflict: "plaid_transaction_id" });
     }
+    if (settledRows.length) {
+      await admin.from("transactions").upsert(settledRows, { onConflict: "plaid_transaction_id" });
+    }
+    added += data.added.length;
 
     // Auto-log the parental allowance: incoming Zelle of ~$2,166 (Plaid
     // reports inflows as negative amounts). Deduped on the transaction id.
@@ -153,7 +216,50 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
     .from("plaid_items")
     .update({ sync_cursor: cursor, last_synced: new Date().toISOString() })
     .eq("id", item.id);
+
+  await matchRefunds(admin, item.user_id);
   return added;
+}
+
+// Pair refund credits with their pending charges: same merchant, equal-and-
+// opposite amount. Both drop out of the math (category Refund) and the
+// refund task auto-completes.
+export async function matchRefunds(admin: Admin, userId: string) {
+  const { data: pending } = await admin
+    .from("transactions")
+    .select("id, merchant, name, amount")
+    .eq("user_id", userId)
+    .eq("refund_status", "pending")
+    .gt("amount", 0);
+  if (!pending?.length) return;
+
+  for (const charge of pending) {
+    const label = charge.merchant ?? charge.name;
+    if (!label) continue;
+    const { data: credits } = await admin
+      .from("transactions")
+      .select("id, merchant, name, amount")
+      .eq("user_id", userId)
+      .is("refund_status", null)
+      .lt("amount", 0);
+    const credit = (credits ?? []).find(
+      (c) =>
+        Math.abs(Number(c.amount) + Number(charge.amount)) < 0.01 &&
+        (c.merchant ?? c.name ?? "").toLowerCase() === label.toLowerCase()
+    );
+    if (!credit) continue;
+
+    await admin
+      .from("transactions")
+      .update({ refund_status: "refunded", budget_category: "Refund", reviewed: true })
+      .in("id", [charge.id, credit.id]);
+    await admin
+      .from("tasks")
+      .update({ status: "done", completed_at: new Date().toISOString() })
+      .eq("user_id", userId)
+      .neq("status", "done")
+      .ilike("title", `Get refund: ${label}%`);
+  }
 }
 
 export async function syncAllItems(admin: Admin, userId: string) {

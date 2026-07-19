@@ -13,6 +13,7 @@ type Tx = {
   budget_category: string | null;
   reviewed: boolean;
   pending: boolean;
+  refund_status: "pending" | "refunded" | null;
   account_name: string | null;
 };
 
@@ -32,6 +33,23 @@ export function TransactionList({
 
   const unreviewed = rows.filter((t) => !t.reviewed);
   const reviewed = rows.filter((t) => t.reviewed);
+
+  async function planRefund(id: string) {
+    setSavingId(id);
+    try {
+      const res = await fetch("/api/transactions/refund", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (res.ok) {
+        setRows((r) => r.map((t) => (t.id === id ? { ...t, refund_status: "pending" } : t)));
+        router.refresh();
+      }
+    } finally {
+      setSavingId(null);
+    }
+  }
 
   async function save(id: string, category: string | null) {
     setSavingId(id);
@@ -91,6 +109,26 @@ export function TransactionList({
           </button>
         ) : (
           <span className="text-xs text-neutral-600">reviewed</span>
+        )}
+        {t.refund_status === "pending" && (
+          <span className="rounded bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-amber-400">
+            refund pending
+          </span>
+        )}
+        {t.refund_status === "refunded" && (
+          <span className="rounded bg-emerald-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-emerald-400">
+            refunded
+          </span>
+        )}
+        {t.amount > 0 && !t.refund_status && (
+          <button
+            onClick={() => planRefund(t.id)}
+            disabled={savingId === t.id}
+            title="Flag for refund — creates a high-priority task and auto-clears when the credit arrives"
+            className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-400 hover:border-neutral-500 hover:text-neutral-200 disabled:opacity-40"
+          >
+            ↩ Refund
+          </button>
         )}
       </li>
     );
