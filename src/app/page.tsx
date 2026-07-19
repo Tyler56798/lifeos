@@ -179,12 +179,19 @@ export default async function DashboardPage() {
     return `${dt.toLocaleDateString("en-US", { month: "short" })} '${String(dt.getFullYear()).slice(2)}`;
   };
 
+  // One-off corrections: gifts that moved net worth but weren't earned
+  // (the truck from Dad, Aug 2025). Applied to both the monthly-change and
+  // income-proxy bars so a windfall doesn't skew the charts.
+  const GIFT_ADJUSTMENTS: Record<string, number> = { "2025-08": -23200 };
+
   const monthEnd = new Map<string, number>();
   for (const d of dayKeys) monthEnd.set(d.slice(0, 7), byDay.get(d)!);
   const monthKeys = [...monthEnd.keys()].sort();
   const changeByMonth = new Map<string, number>();
   for (let i = 1; i < monthKeys.length; i++) {
-    changeByMonth.set(monthKeys[i], monthEnd.get(monthKeys[i])! - monthEnd.get(monthKeys[i - 1])!);
+    const m = monthKeys[i];
+    const delta = monthEnd.get(m)! - monthEnd.get(monthKeys[i - 1])!;
+    changeByMonth.set(m, delta + (GIFT_ADJUSTMENTS[m] ?? 0));
   }
   const nwChangeBars = [...changeByMonth.entries()]
     .slice(-12)
@@ -195,12 +202,10 @@ export default async function DashboardPage() {
     const m = String(r.date).slice(0, 7);
     incomeByMonth.set(m, (incomeByMonth.get(m) ?? 0) + Number(r.amount));
   }
-  // One-off corrections to the pre-tracking income proxy: gifts that moved
-  // net worth but were never income (the truck from Dad, Aug 2025).
-  const INCOME_PROXY_ADJUSTMENTS: Record<string, number> = { "2025-08": -23200 };
+  // Pre-tracking income proxy = adjusted monthly NW change (gift-corrected above)
   const incomeCombined = new Map<string, number>();
   for (const [m, v] of changeByMonth) {
-    if (m < TRACKING_MONTH) incomeCombined.set(m, v + (INCOME_PROXY_ADJUSTMENTS[m] ?? 0));
+    if (m < TRACKING_MONTH) incomeCombined.set(m, v);
   }
   for (const [m, v] of incomeByMonth) if (m >= TRACKING_MONTH) incomeCombined.set(m, v);
   const incomeBars = [...incomeCombined.entries()]
