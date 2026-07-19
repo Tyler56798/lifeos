@@ -39,11 +39,11 @@ export function HealthUpload({ kind, label }: { kind: "blood" | "dexa"; label: s
       <button
         onClick={() => inputRef.current?.click()}
         disabled={busy}
-        className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-40"
+        className="rounded-lg px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-40" style={{ background: "#ee5f33" }}
       >
         {busy ? "Working…" : label}
       </button>
-      {note && <span className="text-xs text-neutral-500">{note}</span>}
+      {note && <span className="text-xs" style={{ color: "#6b7075" }}>{note}</span>}
     </div>
   );
 }

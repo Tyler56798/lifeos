@@ -40,18 +40,18 @@ export function DexaRow({
   }
 
   return (
-    <li className="text-xs text-neutral-400">
+    <li className="text-xs" style={{ color: "#6b7075" }}>
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="text-neutral-300">{date ?? "date unknown"}</span>
+        <span style={{ color: "#17181a", fontWeight: 500 }}>{date ?? "date unknown"}</span>
         <span>
           {bodyFatPct}% bf · {leanLb} lb lean · {fatLb} lb fat
         </span>
         {!editing && (
           <>
-            {note && <span className="italic text-neutral-500">— {note}</span>}
+            {note && <span className="italic" style={{ color: "#9aa0a6" }}>— {note}</span>}
             <button
               onClick={() => setEditing(true)}
-              className="text-neutral-500 underline underline-offset-2 hover:text-neutral-300"
+              className="underline underline-offset-2" style={{ color: "#ee5f33" }}
             >
               {note || date ? "edit" : "add note/date"}
             </button>
@@ -64,23 +64,23 @@ export function DexaRow({
             type="date"
             value={dateVal}
             onChange={(e) => setDateVal(e.target.value)}
-            className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs"
+            className="rounded-md border px-2 py-1 text-xs" style={{ borderColor: "#d9d9d9", background: "#fff", color: "#17181a" }}
           />
           <input
             type="text"
             value={noteVal}
             onChange={(e) => setNoteVal(e.target.value)}
             placeholder="Note — e.g. morning, fasted, post-cut"
-            className="w-64 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs"
+            className="w-64 rounded-md border px-2 py-1 text-xs" style={{ borderColor: "#d9d9d9", background: "#fff", color: "#17181a" }}
           />
           <button
             onClick={saveEdit}
             disabled={busy}
-            className="rounded-md bg-white px-2.5 py-1 text-xs font-medium text-black disabled:opacity-40"
+            className="rounded-md px-2.5 py-1 text-xs font-medium text-white disabled:opacity-40" style={{ background: "#ee5f33" }}
           >
             Save
           </button>
-          <button onClick={() => setEditing(false)} className="text-neutral-500 hover:text-neutral-300">
+          <button onClick={() => setEditing(false)} style={{ color: "#9aa0a6" }}>
             cancel
           </button>
         </div>
