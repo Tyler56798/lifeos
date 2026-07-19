@@ -158,26 +158,36 @@ export default async function DashboardPage() {
     }
   }
 
-  // Monthly bars: income vs $10k, and month-over-month net-worth change
+  // Monthly bars: month-over-month net-worth change, and income vs $10k.
+  // Months before app tracking (July 2026) use NW change as the income proxy
+  // (owner convention); real income_events take over from July 2026.
+  const TRACKING_MONTH = "2026-07";
+  const fmtMonth = (m: string) =>
+    new Date(m + "-15T12:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+
+  const monthEnd = new Map<string, number>();
+  for (const d of dayKeys) monthEnd.set(d.slice(0, 7), byDay.get(d)!);
+  const monthKeys = [...monthEnd.keys()].sort();
+  const changeByMonth = new Map<string, number>();
+  for (let i = 1; i < monthKeys.length; i++) {
+    changeByMonth.set(monthKeys[i], monthEnd.get(monthKeys[i])! - monthEnd.get(monthKeys[i - 1])!);
+  }
+  const nwChangeBars = [...changeByMonth.entries()]
+    .slice(-12)
+    .map(([m, v]) => ({ month: fmtMonth(m), value: v }));
+
   const incomeByMonth = new Map<string, number>();
   for (const r of allIncome) {
     const m = String(r.date).slice(0, 7);
     incomeByMonth.set(m, (incomeByMonth.get(m) ?? 0) + Number(r.amount));
   }
-  const fmtMonth = (m: string) =>
-    new Date(m + "-15T12:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" });
-  const incomeBars = [...incomeByMonth.entries()]
+  const incomeCombined = new Map<string, number>();
+  for (const [m, v] of changeByMonth) if (m < TRACKING_MONTH) incomeCombined.set(m, v);
+  for (const [m, v] of incomeByMonth) if (m >= TRACKING_MONTH) incomeCombined.set(m, v);
+  const incomeBars = [...incomeCombined.entries()]
     .sort()
     .slice(-12)
     .map(([m, v]) => ({ month: fmtMonth(m), value: v }));
-
-  const monthEnd = new Map<string, number>();
-  for (const d of dayKeys) monthEnd.set(d.slice(0, 7), byDay.get(d)!);
-  const monthKeys = [...monthEnd.keys()].sort();
-  const nwChangeBars = monthKeys
-    .slice(1)
-    .map((m, i) => ({ month: fmtMonth(m), value: monthEnd.get(m)! - monthEnd.get(monthKeys[i])! }))
-    .slice(-12);
 
   // Receivables (parents, friends): itemized breakdown + pending confirmations
   type RecvMeta = {
