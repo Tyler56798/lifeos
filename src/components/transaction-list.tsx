@@ -134,8 +134,85 @@ export function TransactionList({
     );
   }
 
+  const current = unreviewed[0];
+  const total = transactions.filter((t) => !t.reviewed).length;
+  const done = total - unreviewed.length;
+
   return (
     <div className="space-y-6">
+      {current && (
+        <section className="rounded-xl border border-neutral-700 bg-neutral-950 p-6">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-sm font-medium">Quick review</h2>
+            <span className="text-xs tabular-nums text-neutral-500">
+              {done + 1} / {total}
+            </span>
+          </div>
+
+          <div className="mb-1 flex items-baseline justify-between gap-4">
+            <p className="truncate text-lg font-medium">
+              {current.merchant ?? current.name ?? "Unknown"}
+            </p>
+            <p
+              className={`shrink-0 text-lg font-semibold tabular-nums ${
+                current.amount < 0 ? "text-emerald-400" : ""
+              }`}
+            >
+              {current.amount < 0 ? "+" : "−"}
+              {usd.format(Math.abs(current.amount))}
+            </p>
+          </div>
+          <p className="mb-4 text-xs text-neutral-500">
+            {current.date}
+            {current.account_name && ` · ${current.account_name}`}
+            {current.pending && " · pending"}
+            {current.plaid_category && ` · Plaid: ${current.plaid_category.replaceAll("_", " ").toLowerCase()}`}
+          </p>
+
+          <div className="flex flex-wrap gap-2">
+            {categories.map((c) => (
+              <button
+                key={c}
+                onClick={() => save(current.id, c)}
+                disabled={savingId === current.id}
+                className={`rounded-lg px-3 py-2 text-sm transition-colors disabled:opacity-40 ${
+                  current.budget_category === c
+                    ? "bg-white font-medium text-black"
+                    : "border border-neutral-700 text-neutral-300 hover:border-neutral-500 hover:text-white"
+                }`}
+              >
+                {c}
+                {current.budget_category === c && " ✓"}
+              </button>
+            ))}
+            <button
+              onClick={() => save(current.id, null)}
+              disabled={savingId === current.id}
+              className={`rounded-lg px-3 py-2 text-sm transition-colors disabled:opacity-40 ${
+                current.budget_category === null
+                  ? "bg-white font-medium text-black"
+                  : "border border-neutral-700 text-neutral-400 hover:border-neutral-500 hover:text-white"
+              }`}
+            >
+              Other / none{current.budget_category === null && " ✓"}
+            </button>
+            {current.amount > 0 && (
+              <button
+                onClick={() => planRefund(current.id)}
+                disabled={savingId === current.id}
+                className="rounded-lg border border-amber-900 px-3 py-2 text-sm text-amber-400 hover:border-amber-700 disabled:opacity-40"
+              >
+                ↩ Plan to refund
+              </button>
+            )}
+          </div>
+          <p className="mt-3 text-[11px] text-neutral-600">
+            Tapping a category confirms it and moves to the next one. The suggested category is
+            highlighted — tap it to approve as-is.
+          </p>
+        </section>
+      )}
+
       <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-5">
         <h2 className="mb-2 text-sm font-medium">
           Needs review <span className="text-neutral-500">({unreviewed.length})</span>
