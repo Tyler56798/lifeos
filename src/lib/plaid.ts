@@ -321,8 +321,9 @@ export async function autoClearEarmarks(admin: Admin, userId: string) {
   }
 }
 
-// Clear the 'Parents owe me' receivable when their repayment Zelle arrives.
-// They round up or down, so match within ±$15 of the amount owed.
+// Detect the parents' repayment Zelle (they round, so ±$15 of the amount
+// owed) and flag it for the owner to APPROVE on the dashboard — it is not
+// cleared automatically.
 export async function autoClearReceivables(admin: Admin, userId: string) {
   const { data: recv } = await admin
     .from("accounts")
@@ -334,8 +335,13 @@ export async function autoClearReceivables(admin: Admin, userId: string) {
   if (!recv) return;
 
   const owed = Number(recv.current_value);
-  const meta = (recv.metadata ?? {}) as { cleared_txs?: string[] } & Record<string, unknown>;
-  const clearedTxs = new Set(meta.cleared_txs ?? []);
+  const meta = (recv.metadata ?? {}) as {
+    cleared_txs?: string[];
+    ignored_txs?: string[];
+    pending_clear?: { tx_id: string };
+  } & Record<string, unknown>;
+  if (meta.pending_clear) return; // already awaiting the owner's decision
+  const skip = new Set([...(meta.cleared_txs ?? []), ...(meta.ignored_txs ?? [])]);
   const since = new Date(new Date(recv.last_updated).getTime() - 3 * 86400000)
     .toISOString()
     .slice(0, 10);
@@ -350,24 +356,24 @@ export async function autoClearReceivables(admin: Admin, userId: string) {
     (t) =>
       /zelle/i.test(`${t.name ?? ""} ${t.merchant ?? ""}`) &&
       Math.abs(Math.abs(Number(t.amount)) - owed) <= 15 &&
-      !clearedTxs.has(t.plaid_transaction_id)
+      !skip.has(t.plaid_transaction_id)
   );
   if (!match) return;
 
-  clearedTxs.add(match.plaid_transaction_id);
   await admin
     .from("accounts")
     .update({
-      current_value: 0,
-      last_updated: new Date().toISOString(),
-      metadata: { ...meta, applied: [], cleared_txs: [...clearedTxs] },
+      metadata: {
+        ...meta,
+        pending_clear: {
+          tx_id: match.plaid_transaction_id,
+          amount: Math.abs(Number(match.amount)),
+          date: match.date,
+          label: match.merchant ?? match.name ?? "Zelle",
+        },
+      },
     })
     .eq("id", recv.id);
-  await admin.from("account_snapshots").insert({ user_id: userId, account_id: recv.id, value: 0 });
-  await admin
-    .from("transactions")
-    .update({ budget_category: "Parents payback", reviewed: true })
-    .eq("id", match.id);
 }
 
 export async function syncAllItems(admin: Admin, userId: string) {
