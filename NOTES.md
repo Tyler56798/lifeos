@@ -31,6 +31,14 @@ Running log per CLAUDE.md. Updated 2026-07-20 (Phases 0–5 complete).
   notificationclick handlers (tag-replace + renotify). `@types/web-push` dev dep.
 - Chat system prompt now carries stack + today's confirmation status + water
   state; bell dropdown also shows unconfirmed doses and water-behind in-app.
+- **Income splits / roommate payable** (owner request, 2026-07-20): splitting
+  an income inflow in the reviewer (e.g. $500 couch sale, 2 ways) counts only
+  my share as income and adds the rest to the 'I owe roommate' liability
+  (`applied` dedup, mirrors receivables). Outgoing Zelle/Venmo ≈ owed (±$15)
+  → approve-to-settle notice on Finance; approving categorizes it 'Roommate
+  payback' (excluded) and zeroes the payable. Un-splitting reverses it.
+  Finance section renamed 'Owed to Me' → 'IOUs' (receivables + payables);
+  itemized rows now show the owed portion (|amount| − |my_share|).
 
 **Owner to-dos to activate**: (1) tap "Enable push nags" in the bell menu on
 phone + desktop — iPhone requires Add to Home Screen first; (2) tell chat the
