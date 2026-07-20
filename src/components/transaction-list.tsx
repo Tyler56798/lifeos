@@ -198,6 +198,10 @@ export function TransactionList({
         body: JSON.stringify({ id, ways, budget_category: category }),
       });
       if (res.ok) {
+        const tx = rows.find((t) => t.id === id);
+        if (category === "Flipping income" && tx && tx.amount < 0 && soldItems.length > 0) {
+          setSoldPrompt(true);
+        }
         setRows((r) =>
           r.map((t) => (t.id === id ? { ...t, budget_category: category, reviewed: true } : t))
         );
@@ -320,29 +324,37 @@ export function TransactionList({
               </div>
             </div>
           </div>
-          {current.amount > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#e9e9e9] p-2">
-              <span className="text-xs text-[#6b7075]">Split between</span>
-              {[2, 3, 4, 5].map((n) => (
-                <button
-                  key={n}
-                  onClick={() => setSplitWays(splitWays === n ? null : n)}
-                  className={`rounded-md px-2.5 py-1 text-xs ${
-                    splitWays === n
-                      ? "bg-[#17181a] font-medium text-white"
-                      : "border border-[#d9d9d9] text-[#3c4043] hover:border-[#9aa0a6]"
-                  }`}
-                >
-                  {n}
-                </button>
-              ))}
-              <span className="text-xs text-[#6b7075]">
-                {splitWays
-                  ? `people — your share $${(current.amount / splitWays).toFixed(2)}, friends owe $${(current.amount - current.amount / splitWays).toFixed(2)} → now tap a category for your share`
-                  : "people, then tap a category"}
-              </span>
-            </div>
-          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#e9e9e9] p-2">
+            <span className="text-xs text-[#6b7075]">Split between</span>
+            {[2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                onClick={() => setSplitWays(splitWays === n ? null : n)}
+                className={`rounded-md px-2.5 py-1 text-xs ${
+                  splitWays === n
+                    ? "bg-[#17181a] font-medium text-white"
+                    : "border border-[#d9d9d9] text-[#3c4043] hover:border-[#9aa0a6]"
+                }`}
+              >
+                {n}
+              </button>
+            ))}
+            <span className="text-xs text-[#6b7075]">
+              {(() => {
+                const abs = Math.abs(current.amount);
+                if (!splitWays) {
+                  return current.amount < 0
+                    ? "people — shared income (couch sale etc.), then tap a category"
+                    : "people, then tap a category";
+                }
+                const mine = (abs / splitWays).toFixed(2);
+                const rest = (abs - abs / splitWays).toFixed(2);
+                return current.amount < 0
+                  ? `people — your share +$${mine}, you owe roommate $${rest} → now tap a category`
+                  : `people — your share $${mine}, friends owe $${rest} → now tap a category for your share`;
+              })()}
+            </span>
+          </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               onClick={() => save(current.id, null)}

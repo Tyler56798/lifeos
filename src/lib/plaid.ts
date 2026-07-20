@@ -366,6 +366,82 @@ export const RECEIVABLES: {
   },
 ];
 
+// Payables: money the owner owes someone (income splits — roommate's half of
+// the couch sale). Settled by an OUTGOING Zelle/Venmo of ≈ the owed amount.
+// repayCategory shares the field name with RECEIVABLES so the confirm route
+// treats both uniformly.
+export const PAYABLES: {
+  account: string;
+  repayCategory: string;
+  repayPattern: RegExp;
+  tolerance: number;
+}[] = [
+  {
+    account: "I owe roommate",
+    repayCategory: "Roommate payback",
+    repayPattern: /venmo|zelle/i,
+    tolerance: 15,
+  },
+];
+
+// Detect the outgoing transfer that pays a payable down and flag it for the
+// owner to APPROVE — same mechanics as receivables, opposite direction.
+export async function autoClearPayables(admin: Admin, userId: string) {
+  for (const cfg of PAYABLES) {
+    const { data: pay } = await admin
+      .from("accounts")
+      .select("id, current_value, metadata, last_updated")
+      .eq("user_id", userId)
+      .eq("name", cfg.account)
+      .gt("current_value", 0)
+      .maybeSingle();
+    if (!pay) continue;
+
+    const owed = Number(pay.current_value);
+    const meta = (pay.metadata ?? {}) as {
+      cleared_txs?: string[];
+      ignored_txs?: string[];
+      pending_clear?: { tx_id: string };
+    } & Record<string, unknown>;
+    if (meta.pending_clear) continue;
+    const skip = new Set([...(meta.cleared_txs ?? []), ...(meta.ignored_txs ?? [])]);
+    const since = new Date(new Date(pay.last_updated).getTime() - 3 * 86400000)
+      .toISOString()
+      .slice(0, 10);
+
+    const { data: outflows } = await admin
+      .from("transactions")
+      .select("id, plaid_transaction_id, name, merchant, amount, date")
+      .eq("user_id", userId)
+      .gt("amount", 0)
+      .gte("date", since);
+    const match = (outflows ?? []).find((t) => {
+      const label = `${t.name ?? ""} ${t.merchant ?? ""}`;
+      return (
+        cfg.repayPattern.test(label) &&
+        Math.abs(Number(t.amount) - owed) <= cfg.tolerance &&
+        !skip.has(t.plaid_transaction_id)
+      );
+    });
+    if (!match) continue;
+
+    await admin
+      .from("accounts")
+      .update({
+        metadata: {
+          ...meta,
+          pending_clear: {
+            tx_id: match.plaid_transaction_id,
+            amount: Number(match.amount),
+            date: match.date,
+            label: match.merchant ?? match.name ?? "payment",
+          },
+        },
+      })
+      .eq("id", pay.id);
+  }
+}
+
 // Detect repayment inflows (rounding-tolerant, ±$15 of the amount owed) and
 // flag them for the owner to APPROVE on the dashboard — never auto-cleared.
 export async function autoClearReceivables(admin: Admin, userId: string) {
@@ -500,5 +576,6 @@ export async function syncAllItems(admin: Admin, userId: string) {
   }
   await autoClearEarmarks(admin, userId);
   await autoClearReceivables(admin, userId);
+  await autoClearPayables(admin, userId);
   return results;
 }

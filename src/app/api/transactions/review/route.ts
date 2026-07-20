@@ -61,6 +61,8 @@ export async function POST(request: Request) {
       .eq("category", category)
       .single();
     if (cat?.behavior === "income") {
+      // Overwrite (not ignore) so re-categorizing after an income split
+      // restores the event to the full amount.
       await admin.from("income_events").upsert(
         {
           user_id: user.id,
@@ -69,7 +71,7 @@ export async function POST(request: Request) {
           source: `${category}: ${tx.merchant ?? tx.name ?? "unknown"}`,
           plaid_transaction_id: tx.plaid_transaction_id,
         },
-        { onConflict: "plaid_transaction_id", ignoreDuplicates: true }
+        { onConflict: "plaid_transaction_id" }
       );
     }
   }
@@ -81,10 +83,52 @@ export async function POST(request: Request) {
     await applyStudentLoanPayment(admin, user.id, Number(tx.amount), tx.date);
   }
 
+  // Payable (roommate): un-splitting a shared income inflow backs his cut out;
+  // manually marking an outgoing Zelle as 'Roommate payback' pays it down.
+  const { RECEIVABLES, PAYABLES } = await import("@/lib/plaid");
+  for (const cfg of PAYABLES) {
+    const { data: pay } = await admin
+      .from("accounts")
+      .select("id, current_value, metadata")
+      .eq("user_id", user.id)
+      .eq("name", cfg.account)
+      .maybeSingle();
+    if (!pay) continue;
+
+    const meta = (pay.metadata ?? {}) as { applied?: string[] } & Record<string, unknown>;
+    const applied = new Set(meta.applied ?? []);
+    const txKey = tx.plaid_transaction_id;
+    const amt = Number(tx.amount);
+    let newValue: number | null = null;
+
+    if (applied.has(txKey)) {
+      // This inflow's split was dissolved by the plain recategorization —
+      // remove the roommate's portion (|amount| − |old my_share|).
+      const owedPortion = Math.abs(amt) - Math.abs(Number(before?.my_share ?? 0));
+      applied.delete(txKey);
+      newValue = Math.max(0, Number(pay.current_value) - owedPortion);
+    } else if (category === cfg.repayCategory && amt > 0) {
+      newValue = Math.max(0, Number(pay.current_value) - amt);
+    }
+
+    if (newValue !== null) {
+      await admin
+        .from("accounts")
+        .update({
+          current_value: newValue,
+          last_updated: new Date().toISOString(),
+          metadata: { ...meta, applied: [...applied] },
+        })
+        .eq("id", pay.id);
+      await admin
+        .from("account_snapshots")
+        .insert({ user_id: user.id, account_id: pay.id, value: newValue });
+    }
+  }
+
   // Receivables (parents, friends): fronted charges add to the matching
   // "... owe me" account; repayment inflows (or un-marking) subtract.
   // Idempotent via metadata.applied.
-  const { RECEIVABLES } = await import("@/lib/plaid");
   for (const cfg of RECEIVABLES) {
     const { data: recv } = await admin
       .from("accounts")

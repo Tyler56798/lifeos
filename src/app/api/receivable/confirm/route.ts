@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { getOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { RECEIVABLES } from "@/lib/plaid";
+import { PAYABLES, RECEIVABLES } from "@/lib/plaid";
 
-// Approve or dismiss a detected repayment (parents or friends).
+// Approve or dismiss a detected settlement — a repayment coming in
+// (parents/friends receivables) or my payment going out (roommate payable).
 export async function POST(request: Request) {
   const user = await getOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -13,7 +14,8 @@ export async function POST(request: Request) {
   if (action !== "approve" && action !== "dismiss") {
     return NextResponse.json({ error: "action must be approve or dismiss" }, { status: 400 });
   }
-  const cfg = RECEIVABLES.find((r) => r.account === body?.account) ?? RECEIVABLES[0];
+  const cfg =
+    [...RECEIVABLES, ...PAYABLES].find((r) => r.account === body?.account) ?? RECEIVABLES[0];
 
   const admin = createAdminClient();
   const { data: recv } = await admin

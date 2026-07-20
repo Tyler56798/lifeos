@@ -223,22 +223,37 @@ export default async function FinancePage() {
     applied?: string[];
     pending_clear?: { tx_id: string; amount: number; date: string; label: string };
   };
-  const receivableSections = [];
-  for (const name of ["Parents owe me", "Friends owe me"]) {
+  const buildIouSection = async (name: string) => {
     const account = (accounts ?? []).find((a) => a.name === name);
-    if (!account) continue;
+    if (!account) return null;
     const meta = (account.metadata ?? {}) as RecvMeta;
-    if (Number(account.current_value) <= 0 && !meta.pending_clear) continue;
+    if (Number(account.current_value) <= 0 && !meta.pending_clear) return null;
     const appliedIds = meta.applied ?? [];
     const { data: items } = appliedIds.length
       ? await supabase
           .from("transactions")
-          .select("id, date, merchant, name, amount")
+          .select("id, date, merchant, name, amount, my_share")
           .in("plaid_transaction_id", appliedIds)
           .order("date", { ascending: false })
       : { data: [] };
-    receivableSections.push({ name, value: Number(account.current_value), meta, items: items ?? [] });
-  }
+    return {
+      name,
+      value: Number(account.current_value),
+      meta,
+      // Per item, the amount actually owed: full amount, or the others'
+      // portion when the transaction was split (|amount| − |my_share|).
+      items: (items ?? []).map((t) => ({
+        ...t,
+        owed: Math.abs(Number(t.amount)) - Math.abs(Number(t.my_share ?? 0)),
+      })),
+    };
+  };
+  const receivableSections = (
+    await Promise.all(["Parents owe me", "Friends owe me"].map(buildIouSection))
+  ).filter((s) => s !== null);
+  const payableSections = (await Promise.all(["I owe roommate"].map(buildIouSection))).filter(
+    (s) => s !== null
+  );
 
   const accountList = (accounts ?? []) as Account[];
   const totals = netWorthTotals(accountList);
@@ -385,16 +400,23 @@ export default async function FinancePage() {
           </div>
         </FinCategory>
 
-        {receivableSections.length > 0 && (
-          <FinCategory name="Owed to Me">
+        {receivableSections.length + payableSections.length > 0 && (
+          <FinCategory name="IOUs">
             <div className="grid gap-4 sm:grid-cols-2">
-              {receivableSections.map((r) => (
+              {[
+                ...receivableSections.map((r) => ({ ...r, direction: "in" as const })),
+                ...payableSections.map((r) => ({ ...r, direction: "out" as const })),
+              ].map((r) => (
                 <div key={r.name} className="rounded-xl p-5" style={{ border: `1px solid ${HAIRLINE}` }}>
                   <div className="mb-3 flex items-baseline justify-between">
                     <p className="text-sm font-semibold" style={{ color: INK }}>
                       {r.name}
                     </p>
-                    <span className="text-lg font-semibold tabular-nums priv" style={{ color: INK }}>
+                    <span
+                      className="text-lg font-semibold tabular-nums priv"
+                      style={{ color: r.direction === "out" ? "#c14444" : INK }}
+                    >
+                      {r.direction === "out" && r.value > 0 ? "−" : ""}
                       {usd.format(r.value)}
                     </span>
                   </div>
@@ -406,6 +428,7 @@ export default async function FinancePage() {
                         date={r.meta.pending_clear.date}
                         owed={r.value}
                         account={r.name}
+                        direction={r.direction}
                       />
                     </div>
                   )}
@@ -420,14 +443,16 @@ export default async function FinancePage() {
                             {t.merchant ?? t.name ?? "Unknown"}
                           </span>
                           <span className="ml-auto shrink-0 tabular-nums priv" style={{ color: "#3c4043" }}>
-                            {usd.format(Number(t.amount))}
+                            {usd.format(t.owed)}
                           </span>
                         </li>
                       ))}
                     </ul>
                   ) : (
                     <p className="text-xs" style={{ color: SUB }}>
-                      Mark fronted charges in the transaction reviewer to itemize them here.
+                      {r.direction === "in"
+                        ? "Mark fronted charges in the transaction reviewer to itemize them here."
+                        : "Split a shared income inflow in the reviewer to itemize it here."}
                     </p>
                   )}
                 </div>

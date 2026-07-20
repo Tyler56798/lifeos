@@ -9,12 +9,14 @@ export function ReceivableNotice({
   date,
   owed,
   account,
+  direction = "in",
 }: {
   amount: number;
   label: string;
   date: string;
   owed: number;
   account: string;
+  direction?: "in" | "out";
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -37,8 +39,17 @@ export function ReceivableNotice({
   return (
     <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
       <p className="mb-2">
-        A Zelle of <strong>{usd.format(amount)}</strong> from &ldquo;{label}&rdquo; arrived on{" "}
-        {date} — looks like the repayment for the {usd.format(owed)} owed. Mark it off?
+        {direction === "in" ? (
+          <>
+            A Zelle of <strong>{usd.format(amount)}</strong> from &ldquo;{label}&rdquo; arrived on{" "}
+            {date} — looks like the repayment for the {usd.format(owed)} owed. Mark it off?
+          </>
+        ) : (
+          <>
+            A transfer of <strong>{usd.format(amount)}</strong> to &ldquo;{label}&rdquo; went out on{" "}
+            {date} — looks like you paid back the {usd.format(owed)} you owed. Mark it settled?
+          </>
+        )}
       </p>
       <div className="flex gap-2">
         <button

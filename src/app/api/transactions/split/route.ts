@@ -2,8 +2,11 @@ import { NextResponse } from "next/server";
 import { getOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-// Split a charge N ways: my share gets expensed under the chosen category,
-// the friends' remainder lands in the 'Friends owe me' receivable.
+// Split a transaction N ways.
+// Outflow (charge): my share gets expensed under the chosen category, the
+// friends' remainder lands in the 'Friends owe me' receivable.
+// Inflow (income, e.g. couch sale on Venmo): my share counts as income, the
+// rest lands in the 'I owe roommate' payable until the Zelle back reconciles.
 export async function POST(request: Request) {
   const user = await getOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -25,12 +28,16 @@ export async function POST(request: Request) {
   const admin = createAdminClient();
   const { data: tx } = await admin
     .from("transactions")
-    .select("id, plaid_transaction_id, amount, merchant, name")
+    .select("id, plaid_transaction_id, amount, merchant, name, date")
     .eq("user_id", user.id)
     .eq("id", id)
     .single();
-  if (!tx || Number(tx.amount) <= 0) {
-    return NextResponse.json({ error: "Transaction not found or not an outflow" }, { status: 400 });
+  if (!tx || Number(tx.amount) === 0) {
+    return NextResponse.json({ error: "Transaction not found" }, { status: 400 });
+  }
+
+  if (Number(tx.amount) < 0) {
+    return splitIncome(admin, user.id, tx, ways, category);
   }
 
   const amount = Number(tx.amount);
@@ -70,4 +77,85 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({ ok: true, my_share: myShare, friends_portion: friendsPortion });
+}
+
+type Admin = ReturnType<typeof createAdminClient>;
+type TxRow = {
+  id: string;
+  plaid_transaction_id: string;
+  amount: number;
+  merchant: string | null;
+  name: string | null;
+  date: string;
+};
+
+// Inflow split: my_share stays sign-consistent (negative = money in). The
+// income event records only my cut; the roommate's cut becomes a payable.
+async function splitIncome(
+  admin: Admin,
+  userId: string,
+  tx: TxRow,
+  ways: number,
+  category: string | null
+) {
+  const amount = Number(tx.amount); // negative
+  const myShare = Number((amount / ways).toFixed(2));
+  const owedPortion = Number((Math.abs(amount) - Math.abs(myShare)).toFixed(2));
+
+  const { error: txErr } = await admin
+    .from("transactions")
+    .update({ budget_category: category, my_share: myShare, reviewed: true })
+    .eq("id", tx.id);
+  if (txErr) return NextResponse.json({ error: txErr.message }, { status: 500 });
+
+  // If this is an income category, the event reflects only my share —
+  // upsert overwrites the full-amount event a plain categorization created.
+  if (category) {
+    const { data: cat } = await admin
+      .from("budgets")
+      .select("behavior")
+      .eq("user_id", userId)
+      .eq("category", category)
+      .single();
+    if (cat?.behavior === "income") {
+      await admin.from("income_events").upsert(
+        {
+          user_id: userId,
+          date: tx.date,
+          amount: Math.abs(myShare),
+          source: `${category}: ${tx.merchant ?? tx.name ?? "unknown"} (split ${ways} ways)`,
+          plaid_transaction_id: tx.plaid_transaction_id,
+        },
+        { onConflict: "plaid_transaction_id" }
+      );
+    }
+  }
+
+  const { data: payable } = await admin
+    .from("accounts")
+    .select("id, current_value, metadata")
+    .eq("user_id", userId)
+    .eq("name", "I owe roommate")
+    .maybeSingle();
+  if (payable) {
+    const meta = (payable.metadata ?? {}) as { applied?: string[] } & Record<string, unknown>;
+    const applied = new Set(meta.applied ?? []);
+    if (!applied.has(tx.plaid_transaction_id)) {
+      applied.add(tx.plaid_transaction_id);
+      const newValue = Number(payable.current_value) + owedPortion;
+      await admin
+        .from("accounts")
+        .update({
+          current_value: newValue,
+          last_updated: new Date().toISOString(),
+          metadata: { ...meta, applied: [...applied] },
+        })
+        .eq("id", payable.id);
+      await admin
+        .from("account_snapshots")
+        .insert({ user_id: userId, account_id: payable.id, value: newValue });
+    }
+  }
+
+  return NextResponse.json({ ok: true, my_share: myShare, owe_roommate: owedPortion });
 }
