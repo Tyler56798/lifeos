@@ -20,7 +20,7 @@ export default async function HomePage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [{ data: tasks }, { data: features }, { data: accounts }, { data: lastOura }, shell] =
+  const [{ data: tasks }, { data: features }, { data: accounts }, { data: lastOura }, { data: commitments }, shell] =
     await Promise.all([
       supabase
         .from("tasks")
@@ -40,10 +40,19 @@ export default async function HomePage() {
         .select("readiness, date")
         .order("date", { ascending: false })
         .limit(1),
+      supabase.from("task_commitments").select("status, committed_for"),
       getShellData(supabase),
     ]);
 
   const totals = netWorthTotals(accounts ?? []);
+  // Kept-commitment rate: kept vs missed promises. An active commitment whose
+  // time already passed counts as missed even before the cron marks it.
+  const nowIso = new Date().toISOString();
+  const kept = (commitments ?? []).filter((c) => c.status === "kept").length;
+  const missed = (commitments ?? []).filter(
+    (c) => c.status === "missed" || (c.status === "active" && c.committed_for < nowIso)
+  ).length;
+  const keptRate = kept + missed > 0 ? Math.round((kept / (kept + missed)) * 100) : null;
   const readiness = lastOura?.[0]?.readiness ?? null;
   const hour = Number(
     new Date().toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false })
@@ -99,8 +108,17 @@ export default async function HomePage() {
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <section className="rounded-xl p-5" style={{ border: `1px solid ${HAIRLINE}` }}>
-            <h2 className="mb-3 text-sm font-semibold" style={{ color: INK }}>
-              Open tasks <span style={{ color: SUB }}>({tasks?.length ?? 0})</span>
+            <h2 className="mb-3 flex items-baseline text-sm font-semibold" style={{ color: INK }}>
+              Open tasks <span className="ml-1" style={{ color: SUB }}>({tasks?.length ?? 0})</span>
+              {keptRate != null && (
+                <span
+                  className="ml-auto text-xs font-medium"
+                  style={{ color: keptRate >= 80 ? "#189a5c" : keptRate >= 50 ? "#c9a24b" : "#d64848" }}
+                  title={`${kept} kept / ${missed} missed`}
+                >
+                  {keptRate}% commitments kept
+                </span>
+              )}
             </h2>
             {tasks?.length ? (
               <ul className="space-y-2">
@@ -115,7 +133,12 @@ export default async function HomePage() {
                     />
                     <span style={{ color: INK }}>{t.title}</span>
                     {t.deadline && (
-                      <span className="ml-auto shrink-0 text-xs" style={{ color: SUB }}>
+                      <span
+                        className="ml-auto shrink-0 text-xs"
+                        style={{ color: t.status === "committed" ? ACCENT : SUB }}
+                        title={t.status === "committed" ? "Committed — nags until done or rescheduled" : undefined}
+                      >
+                        {t.status === "committed" && "⚑ "}
                         {new Date(t.deadline).toLocaleDateString()}
                       </span>
                     )}

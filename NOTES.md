@@ -1,8 +1,45 @@
 # NOTES.md — decisions, provided values, and assumptions
 
-Running log per CLAUDE.md. Updated 2026-07-19 end-of-day (Phases 0–4 complete, Phase 5 half-built).
+Running log per CLAUDE.md. Updated 2026-07-20 (Phases 0–5 complete).
 
-## STATUS — pick up here (2026-07-19)
+## STATUS — pick up here (2026-07-20)
+
+**Phase 5 is complete.** Added on top of the 07-19 state:
+
+- **Water tracking**: `water_intake` + `user_settings` (keys `water_bottle_oz`,
+  `water_goal_oz` — both UNSET until owner tells chat; UI prompts). Chat tools
+  `set_water_bottle`, `set_water_goal`, `log_water` ("finished a bottle" = 1
+  bottle). Health page hydration card w/ progress bar + pace marker (+Bottle /
+  Undo buttons, `/api/water/log`). Pace model: even drinking 8am–10pm ET.
+- **Nag engine**: `/api/cron/nag-engine` every 30 min (vercel.json). Quiet hours
+  22:00–08:00 ET. Max 3 pushes/run, ranked: broken commitments > supplements/
+  overdue > water > approaching tasks > weigh-in > heads-up. Cadence memory in
+  `nag_state` (level = escalation tone). Supplement dose confirmation: morning
+  group nags from 9am every 2h until confirmed via Take buttons or voice; night
+  group (timing ~ 'night') from 8pm every 90min. Water nags 10am–9:30pm when
+  behind pace by > max(1 bottle, 10% of goal). Weigh-in nag 9–11am.
+- **Commitments**: `task_commitments`; chat tools `set_task_commitment` /
+  `reschedule_task` (both sync task.deadline, set task status 'committed',
+  reset nag escalation). kept = completed before committed time; missed =
+  time passed while active (cron marks it) or completed/rescheduled late;
+  rescheduled-before-due = neutral. Kept-rate chip on Home tasks card.
+  Task nag cadence by priority: broken promise 1h/2h/6h (high/med/low);
+  overdue deadline 2h/6h/24h; <24h out 3h/8h/24h; <72h daily; no-deadline
+  high-priority daily.
+- **Web Push**: `push_subscriptions` table, `/api/push/subscribe` (GET returns
+  VAPID public key), enable/disable toggle in the bell dropdown, sw.js push +
+  notificationclick handlers (tag-replace + renotify). `@types/web-push` dev dep.
+- Chat system prompt now carries stack + today's confirmation status + water
+  state; bell dropdown also shows unconfirmed doses and water-behind in-app.
+
+**Owner to-dos to activate**: (1) tap "Enable push nags" in the bell menu on
+phone + desktop — iPhone requires Add to Home Screen first; (2) tell chat the
+bottle size and daily water goal; (3) production deploy pending owner approval.
+
+**Then Phase 6**: daily_log (alcohol y/n), correlation charts (kept-rate is
+now available as an input), phone-sizing pass, notification tuning.
+
+## Pre-Phase-5 status (2026-07-19)
 
 **Live in production**: https://lifeos-five-sigma.vercel.app (Vercel project `lifeos`).
 All crons active: plaid-sync 3:50 UTC, snapshot 4:10 UTC, oura-sync 12:00 UTC,
@@ -29,19 +66,9 @@ Sun 07-19) · Modafinil 100mg weekdays (Rx) · Accutane 30mg daily · oral
 Minoxidil 2.5mg daily · Mag L-Threonate 3 caps night · Glycine 3g night ·
 Fish Oil breakfast+dinner. More supplements to be added later.
 
-**Next up (Phase 5 remainder)**:
-1. Nag engine: task commitments (set_task_commitment/reschedule_task chat
-   tools), escalation tiers, quiet hours, kept-commitment rate.
-2. Web Push (VAPID keys already in env): push_subscriptions table, SW push
-   handlers exist in public/sw.js; wire subscribe UI + cron-driven sends
-   (nags, supplement reminders, morning weigh-in, monthly truck prompt).
-3. Owner may pick different Finance icon / logo mark (ideas offered; interim:
-   chart-line + pulse-badge).
-
-**Then Phase 6**: daily_log (alcohol y/n), correlation charts, kept-commitment
-rate, phone-sizing pass, notification tuning.
-
-**Open items**: owner has duplicate Aug-19-2025 blood panel (can delete via UI).
+**Open items**: owner may pick different Finance icon / logo mark (ideas
+offered; interim: chart-line + pulse-badge). Owner has duplicate Aug-19-2025
+blood panel (can delete via UI).
 Oura full-history backfill button available if history looks short. Rest of
 supplement stack to seed when owner provides.
 
@@ -100,6 +127,9 @@ supplement stack to seed when owner provides.
 4. Placeholder app icons (dark square with "L") — replace with a real icon whenever.
 5. Env var names follow PROJECT_SPEC §9. Supabase's newer "publishable"/"secret" API keys work fine in the anon/service-role slots.
 6. Next.js 16 renamed `middleware.ts` → `proxy.ts`; the single-user auth gate lives in `src/proxy.ts`.
+7. Water tracked in **fluid ounces**; pace assumes even drinking **8am–10pm ET**; a "behind" nag needs a deficit > max(1 bottle, 10% of goal).
+8. Quiet hours **10pm–8am ET** (hardcoded default in the nag cron; `user_settings` can carry an override later).
+9. Committing a task also overwrites its `deadline` so every surface shows the promised time.
 
 ## Phase 1 implementation notes (2026-07-19)
 

@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { ChatPanel } from "@/components/chat-panel";
 import { IconChat, IconBell, IconHome, IconPulse, IconFinance, LogoMark } from "@/components/icons";
 import { PrivacyToggle } from "@/components/privacy-toggle";
+import { PushToggle } from "@/components/push-toggle";
 
 const INK = "#17181a";
 const SUB = "#6b7075";
@@ -134,9 +135,12 @@ export function AppShell({
                   </ul>
                 ) : (
                   <p className="text-xs" style={{ color: SUB }}>
-                    All caught up. Push nagging arrives with Phase 5.
+                    All caught up.
                   </p>
                 )}
+                <div className="mt-3 border-t pt-3" style={{ borderColor: HAIRLINE }}>
+                  <PushToggle />
+                </div>
               </div>
             )}
           </div>

@@ -18,7 +18,9 @@ import {
 } from "@/components/health-ui";
 import { LightTrend } from "@/components/light-trend";
 import { TakeButton } from "@/components/take-button";
+import { WaterButton } from "@/components/water-button";
 import { cycleStatus, dueOn, todayET, type Compound as CompoundT } from "@/lib/supplements";
+import { etHour } from "@/lib/water";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Health Data — LifeOS" };
@@ -80,6 +82,8 @@ export default async function HealthPage() {
     { data: reports },
     { data: compounds },
     { data: todayIntake },
+    { data: waterSettings },
+    { data: waterRows },
   ] = await Promise.all([
     supabase.from("health_metrics").select("date, value").eq("type", "weight").order("date").limit(730),
     supabase.from("health_metrics").select("type, value, unit, date").order("date", { ascending: false }).limit(40),
@@ -94,6 +98,11 @@ export default async function HealthPage() {
     supabase
       .from("supplement_intake")
       .select("compound_id")
+      .eq("date", new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" })),
+    supabase.from("user_settings").select("key, value").in("key", ["water_bottle_oz", "water_goal_oz"]),
+    supabase
+      .from("water_intake")
+      .select("amount_oz")
       .eq("date", new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" })),
   ]);
 
@@ -226,6 +235,18 @@ export default async function HealthPage() {
   const takenToday = new Set((todayIntake ?? []).map((i) => i.compound_id));
   const dueToday = compoundList.filter((c) => dueOn(c, today));
   const offToday = compoundList.filter((c) => c.active && !dueOn(c, today));
+
+  // ---------- Water ----------
+  const waterSetting = (key: string) => {
+    const n = Number(waterSettings?.find((s) => s.key === key)?.value);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const bottleOz = waterSetting("water_bottle_oz");
+  const goalOz = waterSetting("water_goal_oz");
+  const consumedOz = (waterRows ?? []).reduce((s, r) => s + Number(r.amount_oz), 0);
+  const paceFrac = Math.min(1, Math.max(0, (etHour() - 8) / 14));
+  const expectedOz = goalOz ? Math.round(goalOz * paceFrac) : null;
+  const behindOz = expectedOz != null ? Math.max(0, expectedOz - consumedOz) : null;
 
   return (
     <AppShell active="health" chatMessages={shell.chatMessages} notifications={shell.notifications}>
@@ -425,6 +446,55 @@ export default async function HealthPage() {
               Voice works too: &ldquo;took bromantane and my ibutamoren&rdquo;. Personal logging
               tool — not medical advice.
             </p>
+          </div>
+
+          {/* Hydration */}
+          <div className="mt-4 rounded-xl p-5" style={{ border: `1px solid ${HU.hairline}` }}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm font-semibold" style={{ color: HU.ink }}>
+                Water{" "}
+                <span style={{ color: HU.faint }}>
+                  {goalOz ? `${consumedOz}/${goalOz} oz` : `${consumedOz} oz today`}
+                  {bottleOz && goalOz
+                    ? ` · ${Math.max(0, Math.ceil((goalOz - consumedOz) / bottleOz))} bottles left`
+                    : ""}
+                </span>
+              </p>
+              <WaterButton bottleOz={bottleOz} canUndo={(waterRows?.length ?? 0) > 0} />
+            </div>
+            {goalOz ? (
+              <>
+                <div className="relative mt-3 h-2.5 w-full overflow-hidden rounded-full" style={{ background: "#eef1f4" }}>
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${Math.min(100, (consumedOz / goalOz) * 100)}%`,
+                      background: "#2f6fb3",
+                    }}
+                  />
+                  {expectedOz != null && expectedOz > 0 && (
+                    <div
+                      className="absolute top-0 h-full w-0.5"
+                      style={{ left: `${Math.min(100, (expectedOz / goalOz) * 100)}%`, background: HU.ink }}
+                      title={`Pace: ${expectedOz} oz by now`}
+                    />
+                  )}
+                </div>
+                <p className="mt-2 text-xs" style={{ color: behindOz && bottleOz && behindOz > bottleOz ? "#b8763a" : HU.sub }}>
+                  {behindOz && behindOz > 0
+                    ? `${behindOz} oz behind an even 8am–10pm pace`
+                    : consumedOz >= goalOz
+                      ? "Goal hit — nice."
+                      : "On pace."}{" "}
+                  Say &ldquo;finished a bottle&rdquo; in chat or tap the button.
+                </p>
+              </>
+            ) : (
+              <p className="mt-2 text-xs" style={{ color: HU.sub }}>
+                Tell chat your bottle size and daily goal (&ldquo;my bottle is 32 oz, I want a
+                gallon a day&rdquo;) to start tracking.
+              </p>
+            )}
           </div>
         </CollapsibleCategory>
 
