@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { netWorthTotals } from "@/lib/finance";
+import { dueOn, todayET as suppToday, type Compound } from "@/lib/supplements";
+import { getWaterState } from "@/lib/water";
 
 export const maxDuration = 60;
 
@@ -188,6 +190,83 @@ const tools: Anthropic.Tool[] = [
     },
   },
   {
+    name: "set_water_bottle",
+    description:
+      "Save the size of the user's water bottle ('my bottle is 32 ounces' / 'my bottle is a liter' " +
+      "→ convert to fl oz). Future 'finished a bottle' logs count this many ounces.",
+    input_schema: {
+      type: "object",
+      properties: {
+        size_oz: { type: "number", description: "Bottle size in fluid ounces" },
+      },
+      required: ["size_oz"],
+    },
+  },
+  {
+    name: "set_water_goal",
+    description:
+      "Save the user's daily water goal ('I want to drink a gallon a day' → 128 oz).",
+    input_schema: {
+      type: "object",
+      properties: {
+        goal_oz: { type: "number", description: "Daily goal in fluid ounces" },
+      },
+      required: ["goal_oz"],
+    },
+  },
+  {
+    name: "log_water",
+    description:
+      "Log water drunk. 'Finished a bottle' / 'just killed my water bottle' → one bottle (the " +
+      "default). 'Drank two bottles' → bottles=2. 'Had a glass of water, maybe 12 oz' → oz=12. " +
+      "Counts toward the daily goal and the pace nags.",
+    input_schema: {
+      type: "object",
+      properties: {
+        bottles: { type: "number", description: "How many bottles (default 1 when oz omitted)" },
+        oz: { type: "number", description: "Explicit fluid ounces, for non-bottle amounts" },
+        date: { type: "string", description: "YYYY-MM-DD; omit for today" },
+      },
+      required: [],
+    },
+  },
+  {
+    name: "set_task_commitment",
+    description:
+      "Lock a spoken promise onto a task: 'I'll do it Saturday by 5' → committed_for that datetime. " +
+      "A commitment can't be silently dismissed — the nag engine escalates until the task is " +
+      "completed or rescheduled, and missing the time is recorded against the kept-commitment rate.",
+    input_schema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "UUID from the open-task list" },
+        committed_for: {
+          type: "string",
+          description: "ISO 8601 datetime of the promise (interpret in America/New_York)",
+        },
+      },
+      required: ["task_id", "committed_for"],
+    },
+  },
+  {
+    name: "reschedule_task",
+    description:
+      "Move a task's committed time to a new one ('push the dresser listing to tomorrow night'). " +
+      "The user MUST name a new time — rescheduling without one is not allowed. If the old " +
+      "committed time already passed, the miss stays on the record.",
+    input_schema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "UUID from the open-task list" },
+        new_time: {
+          type: "string",
+          description: "ISO 8601 datetime of the new promise (interpret in America/New_York)",
+        },
+      },
+      required: ["task_id", "new_time"],
+    },
+  },
+  {
     name: "set_earmark",
     description:
       "Set aside money that's committed but not yet withdrawn (e.g. 'I mailed the rent check, earmark 3100'). " +
@@ -292,15 +371,150 @@ async function runTool(
 
   if (name === "complete_task") {
     const taskId = String(input.task_id ?? "");
+    const nowIso = new Date().toISOString();
     const { data, error } = await admin
       .from("tasks")
-      .update({ status: "done", completed_at: new Date().toISOString() })
+      .update({ status: "done", completed_at: nowIso })
       .eq("user_id", userId)
       .eq("id", taskId)
       .select("id, title")
       .single();
     if (error || !data) return JSON.stringify({ error: "Task not found" });
-    return JSON.stringify({ ok: true, completed: data.title });
+
+    // Resolve any open promise: done before the committed time = kept.
+    const { data: commits } = await admin
+      .from("task_commitments")
+      .select("id, committed_for")
+      .eq("user_id", userId)
+      .eq("task_id", taskId)
+      .eq("status", "active");
+    let kept: boolean | null = null;
+    for (const c of commits ?? []) {
+      kept = nowIso <= new Date(c.committed_for).toISOString();
+      await admin
+        .from("task_commitments")
+        .update({ status: kept ? "kept" : "missed", resolved_at: nowIso })
+        .eq("id", c.id);
+    }
+    await admin
+      .from("nag_state")
+      .delete()
+      .eq("user_id", userId)
+      .eq("kind", "task")
+      .eq("target_key", taskId);
+    return JSON.stringify({ ok: true, completed: data.title, commitment_kept: kept });
+  }
+
+  if (name === "set_task_commitment" || name === "reschedule_task") {
+    const taskId = String(input.task_id ?? "");
+    const timeRaw = String(input.committed_for ?? input.new_time ?? "");
+    const committedFor = timeRaw ? new Date(timeRaw) : null;
+    if (!taskId || !committedFor || Number.isNaN(committedFor.getTime())) {
+      return JSON.stringify({ error: "task_id and a valid datetime are required" });
+    }
+    if (committedFor.getTime() < Date.now()) {
+      return JSON.stringify({ error: "Committed time is in the past — ask for a future time" });
+    }
+    const { data: task } = await admin
+      .from("tasks")
+      .select("id, title, status")
+      .eq("user_id", userId)
+      .eq("id", taskId)
+      .single();
+    if (!task || task.status === "done") return JSON.stringify({ error: "Open task not found" });
+
+    const nowIso = new Date().toISOString();
+    // Replace any existing active promise. If its time already passed, the
+    // miss stays on the record; otherwise it was moved in time — neutral.
+    const { data: existing } = await admin
+      .from("task_commitments")
+      .select("id, committed_for")
+      .eq("user_id", userId)
+      .eq("task_id", taskId)
+      .eq("status", "active");
+    for (const c of existing ?? []) {
+      const past = new Date(c.committed_for).toISOString() < nowIso;
+      await admin
+        .from("task_commitments")
+        .update({ status: past ? "missed" : "rescheduled", resolved_at: nowIso })
+        .eq("id", c.id);
+    }
+    const { error } = await admin.from("task_commitments").insert({
+      user_id: userId,
+      task_id: taskId,
+      committed_for: committedFor.toISOString(),
+    });
+    if (error) return JSON.stringify({ error: error.message });
+    await admin
+      .from("tasks")
+      .update({ status: "committed", deadline: committedFor.toISOString() })
+      .eq("id", taskId);
+    // Fresh promise resets the escalation clock.
+    await admin
+      .from("nag_state")
+      .delete()
+      .eq("user_id", userId)
+      .eq("kind", "task")
+      .eq("target_key", taskId);
+    return JSON.stringify({
+      ok: true,
+      task: task.title,
+      committed_for: committedFor.toISOString(),
+      note: "Nags escalate until completed or rescheduled; missing the time is recorded.",
+    });
+  }
+
+  if (name === "set_water_bottle" || name === "set_water_goal") {
+    const key = name === "set_water_bottle" ? "water_bottle_oz" : "water_goal_oz";
+    const oz = Number(input.size_oz ?? input.goal_oz);
+    if (!Number.isFinite(oz) || oz <= 0 || oz > 400) {
+      return JSON.stringify({ error: "a sane fluid-ounce value is required" });
+    }
+    const { error } = await admin.from("user_settings").upsert(
+      { user_id: userId, key, value: oz, updated_at: new Date().toISOString() },
+      { onConflict: "user_id,key" }
+    );
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({ ok: true, [key]: oz });
+  }
+
+  if (name === "log_water") {
+    const water = await getWaterState(admin, userId);
+    const explicitOz = Number(input.oz);
+    const bottles = Number(input.bottles ?? 1);
+    let amount: number | null = null;
+    if (Number.isFinite(explicitOz) && explicitOz > 0) amount = explicitOz;
+    else if (water.bottleOz && Number.isFinite(bottles) && bottles > 0)
+      amount = water.bottleOz * bottles;
+    if (!amount) {
+      return JSON.stringify({
+        error:
+          "No bottle size on file — ask what size their bottle is, then call set_water_bottle first",
+      });
+    }
+    const date =
+      typeof input.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
+        ? input.date
+        : suppToday();
+    const { error } = await admin.from("water_intake").insert({
+      user_id: userId,
+      date,
+      amount_oz: amount,
+      label: Number.isFinite(explicitOz) && explicitOz > 0 ? null : "bottle",
+    });
+    if (error) return JSON.stringify({ error: error.message });
+    const total = water.consumedOz + (date === suppToday() ? amount : 0);
+    return JSON.stringify({
+      ok: true,
+      added_oz: amount,
+      today_total_oz: total,
+      goal_oz: water.goalOz,
+      remaining_oz: water.goalOz ? Math.max(0, water.goalOz - total) : null,
+      remaining_bottles:
+        water.goalOz && water.bottleOz
+          ? Math.max(0, Math.ceil((water.goalOz - total) / water.bottleOz))
+          : null,
+    });
   }
 
   if (name === "log_income") {
@@ -551,7 +765,31 @@ export async function POST(request: Request) {
     .neq("status", "done")
     .order("created_at", { ascending: false })
     .limit(20);
+  const [{ data: stackRows }, { data: intakeRows }, water] = await Promise.all([
+    admin.from("compounds").select("*").eq("user_id", user.id).eq("active", true),
+    admin
+      .from("supplement_intake")
+      .select("compound_id")
+      .eq("user_id", user.id)
+      .eq("date", suppToday()),
+    getWaterState(admin, user.id),
+  ]);
   const totals = netWorthTotals(accounts ?? []);
+
+  const takenSet = new Set((intakeRows ?? []).map((r) => r.compound_id));
+  const stackLines = ((stackRows ?? []) as Compound[])
+    .map((c) => {
+      const due = dueOn(c, suppToday());
+      return `${c.name} | ${c.dose ?? "?"} ${c.unit ?? ""}${c.timing ? ` | ${c.timing}` : ""} | ${
+        due ? (takenSet.has(c.id) ? "taken today" : "DUE, not confirmed") : "not due today"
+      }`;
+    })
+    .join("\n");
+  const waterLine = `bottle: ${water.bottleOz ? `${water.bottleOz} oz` : "NOT SET"} | goal: ${
+    water.goalOz ? `${water.goalOz} oz/day` : "NOT SET"
+  } | today: ${water.consumedOz} oz${
+    water.goalOz && water.behindOz != null ? ` (${water.behindOz} oz behind even pace)` : ""
+  }`;
 
   const today = new Date().toLocaleString("en-US", {
     timeZone: "America/New_York",
@@ -573,10 +811,15 @@ ${(accounts ?? [])
   )
   .join("\n")}
 
-Open tasks (id | title | priority | deadline):
+Open tasks (id | title | priority | status | deadline):
 ${(openTasks ?? [])
-  .map((t) => `${t.id} | ${t.title} | ${t.priority} | ${t.deadline ?? "none"}`)
+  .map((t) => `${t.id} | ${t.title} | ${t.priority} | ${t.status} | ${t.deadline ?? "none"}`)
   .join("\n") || "(none)"}
+
+Supplement/compound stack (name | dose | timing | today):
+${stackLines || "(none)"}
+
+Water: ${waterLine}
 
 Rules:
 - Voice dictation garbles words; interpret generously against the account and task names above.
@@ -587,7 +830,10 @@ Rules:
 - Ask for clarification only when a value or target is genuinely ambiguous.
 - Health logging is live: weight/BP/resting HR (log_health_metric), workouts (log_workout).
 - Food: when the user describes what they ate ("300g potatoes and 2 eggs"), use log_food and estimate macros + micronutrients yourself. Only use log_macros when they state macro totals directly. Confirm food logs briefly with your macro estimate ("logged — ~52p/64c/12f, 580 cal").
-- If the request needs a capability that doesn't exist yet (supplements/nags come in Phase 5), say so and offer to file it as a feature request.`;
+- Supplements: "took X" → log_supplement_intake per compound. Match generously against the stack above ("my peptide"/"MK" = Ibutamoren).
+- Water: "finished a bottle"/"killed my water" → log_water. Mention remaining bottles to hit the goal. If bottle size or goal is NOT SET and the user mentions water, ask for it once and save with set_water_bottle / set_water_goal.
+- Commitments: when the user names a time for a task ("I'll list the dresser Saturday by 5"), use set_task_commitment (create_task first if new). A commitment locks in nagging until completed or rescheduled to a NEW named time — never silently drop one. If they want to push it back without a new time, ask for one.
+- If the request needs a capability that doesn't exist yet, say so and offer to file it as a feature request.`;
 
   const anthropic = new Anthropic();
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: message }];
