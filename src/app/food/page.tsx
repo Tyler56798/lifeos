@@ -338,7 +338,7 @@ export default async function FoodPage() {
             </span>
           </div>
           <div className="grid gap-x-8 sm:grid-cols-2">
-            <div>
+            <div className="min-w-0">
               <p className="mb-1 mt-2 text-[11px] uppercase tracking-wider" style={{ color: HU.faint }}>
                 Macros
               </p>
@@ -375,7 +375,7 @@ export default async function FoodPage() {
                 </p>
               )}
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="mb-1 mt-2 text-[11px] uppercase tracking-wider" style={{ color: HU.faint }}>
                 Micronutrients
               </p>
@@ -408,7 +408,7 @@ export default async function FoodPage() {
             on-pace week would be right now.
           </p>
           <div className="grid gap-x-8 sm:grid-cols-2">
-            <div>
+            <div className="min-w-0">
               <p className="mb-1 mt-2 text-[11px] uppercase tracking-wider" style={{ color: HU.faint }}>
                 Macros
               </p>
@@ -424,7 +424,7 @@ export default async function FoodPage() {
                 />
               ))}
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="mb-1 mt-2 text-[11px] uppercase tracking-wider" style={{ color: HU.faint }}>
                 Micronutrients
               </p>

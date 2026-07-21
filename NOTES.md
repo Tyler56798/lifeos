@@ -281,3 +281,16 @@ supplement stack to seed when owner provides.
   sync recovered Jul 21. Jul 18-20 don't exist in Oura's cloud (ring never
   synced) — will backfill when the ring uploads. Hero "as of" now shows the
   data's date, not today's. HRV/RHR rows note higher/lower-is-better.
+
+## Mobile pass 2 — masking v3 (2026-07-21)
+
+- Privacy masking is now asterisks (✱✱✱) at the element's own font size/color,
+  numbers ONLY — .priv must always wrap a bare number, never words. Charts use
+  .priv-chart: value axis, tooltips, and goal labels hidden; date axis stays.
+- Masked: net worth + assets/liab numbers, projection date, income/expense/NW
+  change numbers, $10k goal mentions, chart value axes, account balances,
+  IOUs, budget numbers. NOT masked: percentages (27% of goal), dates/months,
+  all words, and the entire transactions page.
+- overflow-x: clip on html/body — nothing can create sideways scroll.
+- MetricRow/ColumnHeads: range bar, sparkline, and normal-range column are
+  desktop-only; mobile rows are name + value + chevron (details on expand).

@@ -108,7 +108,7 @@ export function NetWorthChart({
         {projection ? (
           <>
             At the current pace you reach {usd.format(goalValue)} around{" "}
-            <span className="text-neutral-200">{projection.date}</span> — deadline{" "}
+            <span className="priv text-neutral-200">{projection.date}</span> — deadline{" "}
             {goalDate} ·{" "}
             <span className={projection.onTrack ? "text-emerald-400" : "text-amber-400"}>
               {projection.onTrack ? "ahead of goal" : "behind goal"}

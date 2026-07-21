@@ -134,11 +134,11 @@ export function CollapsibleCategory({
 export function ColumnHeads() {
   return (
     <div className="flex items-center gap-4 py-2 text-[11px] font-semibold" style={{ color: HU.ink }}>
-      <span className="w-52 shrink-0" />
+      <span className="min-w-0 flex-1 sm:w-52 sm:flex-none sm:shrink-0" />
       <span className="w-28 shrink-0 text-center">Your Result</span>
-      <span className="flex-1" />
-      <span className="w-16 shrink-0" />
-      <span className="w-32 shrink-0 text-right leading-tight">
+      <span className="hidden flex-1 sm:block" />
+      <span className="hidden w-16 shrink-0 sm:block" />
+      <span className="hidden w-32 shrink-0 text-right leading-tight sm:block">
         Normal
         <br />
         Range
@@ -174,7 +174,10 @@ export function MetricRow({
         onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-4 py-3.5 text-left"
       >
-        <span className="w-52 shrink-0 text-[15px] font-medium leading-snug" style={{ color: HU.ink }}>
+        <span
+          className="min-w-0 flex-1 truncate text-[15px] font-medium leading-snug sm:w-52 sm:flex-none sm:shrink-0 sm:whitespace-normal"
+          style={{ color: HU.ink }}
+        >
           {name}
         </span>
         <span className="flex w-28 shrink-0 items-baseline justify-center gap-1.5">
@@ -188,11 +191,13 @@ export function MetricRow({
             </span>
           )}
         </span>
-        <span className="flex flex-1 justify-center">
+        {/* range bar, sparkline, and range text are desktop-only — on a phone
+            they shove the row off-screen; the expanded view has the details */}
+        <span className="hidden flex-1 justify-center sm:flex">
           {range ? <RangeBar min={range.min} max={range.max} value={range.value} /> : <span />}
         </span>
-        <span className="w-16 shrink-0">{spark && <Sparkline values={spark} />}</span>
-        <span className="w-32 shrink-0 text-right text-[13px]" style={{ color: HU.ink }}>
+        <span className="hidden w-16 shrink-0 sm:block">{spark && <Sparkline values={spark} />}</span>
+        <span className="hidden w-32 shrink-0 text-right text-[13px] sm:block" style={{ color: HU.ink }}>
           {rangeText ?? ""}
         </span>
         <span
