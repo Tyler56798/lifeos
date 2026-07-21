@@ -4,14 +4,17 @@ import { AppShell } from "@/components/app-shell";
 import { getShellData } from "@/lib/shell-data";
 import { HU } from "@/components/health-ui";
 import { GymDayPicker, ExerciseCard, GymImport } from "@/components/gym-ui";
+import { SmolovPanel, SmolovStart } from "@/components/smolov-panel";
 import { todayET } from "@/lib/supplements";
 import {
   lastSessionSets,
   overloadHint,
+  smolovState,
   weekdayOf,
   type GymDay,
   type GymExercise,
   type GymSet,
+  type SmolovSettings,
 } from "@/lib/gym";
 
 export const dynamic = "force-dynamic";
@@ -39,7 +42,7 @@ export default async function GymPage() {
     .toISOString()
     .slice(0, 10);
 
-  const [{ data: days }, { data: exercises }, { data: sets }, { data: sessions }, shell] =
+  const [{ data: days }, { data: exercises }, { data: sets }, { data: sessions }, { data: smolovRow }, shell] =
     await Promise.all([
       supabase
         .from("gym_days")
@@ -62,19 +65,38 @@ export default async function GymPage() {
         .select("date, day_id")
         .gte("date", monday)
         .order("date"),
+      supabase.from("user_settings").select("value").eq("key", "smolov").maybeSingle(),
       getShellData(supabase),
     ]);
+
+  const smolov = (smolovRow?.value ?? null) as SmolovSettings | null;
+  const smolovNow = smolov ? smolovState(smolov, today) : null;
 
   const dayList = (days ?? []) as GymDay[];
   const exerciseList = (exercises ?? []) as GymExercise[];
   const setList = ((sets ?? []) as GymSet[]).map((s) => ({ ...s, weight: Number(s.weight) }));
   const sessionList = sessions ?? [];
 
+  // The Smolov pseudo-day lives in gym_days for set logging but isn't pickable.
+  const splitDays = dayList.filter((d) => d.id !== smolov?.day_id);
+  const smolovTodaySets = smolov
+    ? setList
+        .filter((s) => s.exercise_id === smolov.exercise_id && s.date === today)
+        .sort((a, b) => a.set_number - b.set_number)
+    : [];
+  const smolovSessionsDone = smolov
+    ? new Set(
+        setList
+          .filter((s) => s.exercise_id === smolov.exercise_id && s.date >= smolov.start)
+          .map((s) => s.date)
+      ).size
+    : 0;
+
   // Today's day: explicit session pick wins; otherwise the weekday default.
   const todaySession = sessionList.find((s) => s.date === today);
-  const scheduled = dayList.find((d) => d.default_weekday === weekdayOf(today)) ?? null;
+  const scheduled = splitDays.find((d) => d.default_weekday === weekdayOf(today)) ?? null;
   const selectedDay =
-    (todaySession && dayList.find((d) => d.id === todaySession.day_id)) ?? scheduled ?? null;
+    (todaySession && splitDays.find((d) => d.id === todaySession.day_id)) ?? scheduled ?? null;
 
   const dayExercises = selectedDay
     ? exerciseList.filter((e) => e.day_id === selectedDay.id)
@@ -117,8 +139,24 @@ export default async function GymPage() {
               Your split, your numbers — check off sets and beat last session
             </p>
           </div>
-          {dayList.length > 0 && <GymImport hasRoutine />}
+          <div className="flex flex-wrap items-center gap-2">
+            {!smolov && dayList.length > 0 && <SmolovStart />}
+            {dayList.length > 0 && <GymImport hasRoutine />}
+          </div>
         </div>
+
+        {smolov && smolovNow && (
+          <div className="mt-5">
+            <SmolovPanel
+              state={smolovNow}
+              oneRm={smolov.one_rm}
+              start={smolov.start}
+              exerciseId={smolov.exercise_id}
+              todaySets={smolovTodaySets}
+              sessionsDone={smolovSessionsDone}
+            />
+          </div>
+        )}
 
         {dayList.length === 0 ? (
           <div className="mt-5">
@@ -173,7 +211,7 @@ export default async function GymPage() {
                 </span>
               </p>
               <GymDayPicker
-                days={dayList}
+                days={splitDays}
                 selectedId={selectedDay?.id ?? null}
                 scheduledId={scheduled?.id ?? null}
               />

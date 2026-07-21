@@ -83,11 +83,16 @@ export function ExerciseCard({
   const doneCount = todaySets.length;
   const allDone = doneCount >= exercise.target_sets;
 
+  const [working, setWorking] = useState<number | null>(
+    exercise.current_weight != null ? Number(exercise.current_weight) : null
+  );
+  const [savingWeight, setSavingWeight] = useState(false);
+
   const [drafts, setDrafts] = useState<Record<number, { weight: string; reps: string }>>({});
   const draft = (n: number) => {
     const logged = loggedByNumber.get(n);
     const fallbackWeight =
-      hint.suggestedWeight ?? lastSets[Math.min(n, lastSets.length) - 1]?.weight ?? null;
+      working ?? hint.suggestedWeight ?? lastSets[Math.min(n, lastSets.length) - 1]?.weight ?? null;
     return (
       drafts[n] ?? {
         weight: logged ? String(logged.weight) : fallbackWeight != null ? String(fallbackWeight) : "",
@@ -95,6 +100,24 @@ export function ExerciseCard({
       }
     );
   };
+
+  async function stepWeight(dir: 1 | -1) {
+    const inc = Number(exercise.increment_lb) || 5;
+    const base = working ?? hint.suggestedWeight ?? 0;
+    const next = Math.max(0, Math.round((base + dir * inc) * 2) / 2);
+    setWorking(next);
+    setSavingWeight(true);
+    try {
+      await fetch("/api/gym/exercise", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ exercise_id: exercise.id, current_weight: next }),
+      });
+      setDrafts({}); // unlogged rows pick up the new working weight
+    } finally {
+      setSavingWeight(false);
+    }
+  }
 
   async function check(n: number) {
     const d = draft(n);
@@ -164,6 +187,35 @@ export function ExerciseCard({
         {hint.kind === "add" ? "▲ " : ""}
         {hint.text}
       </p>
+
+      <div className="mt-2 flex items-center gap-2 text-sm">
+        <span className="text-xs" style={{ color: HU.faint }}>
+          Working weight
+        </span>
+        <button
+          onClick={() => stepWeight(-1)}
+          disabled={savingWeight}
+          className="h-7 w-7 rounded-md border text-base leading-none disabled:opacity-40"
+          style={{ borderColor: HU.hairline, color: HU.sub }}
+        >
+          −
+        </button>
+        <span className="min-w-14 text-center font-semibold tabular-nums" style={{ color: HU.ink }}>
+          {working != null ? `${working % 1 ? working : Math.round(working)} lb` : "—"}
+        </span>
+        <button
+          onClick={() => stepWeight(1)}
+          disabled={savingWeight}
+          className="h-7 w-7 rounded-md border text-base leading-none disabled:opacity-40"
+          style={{ borderColor: HU.hairline, color: HU.sub }}
+        >
+          +
+        </button>
+        <span className="text-[10px]" style={{ color: HU.faint }}>
+          ±{Number(exercise.increment_lb) % 1 ? exercise.increment_lb : Math.round(Number(exercise.increment_lb))} lb
+          {exercise.equipment ? ` · ${exercise.equipment}` : ""}
+        </span>
+      </div>
 
       <div className="mt-2 space-y-1.5">
         {Array.from({ length: rowCount }, (_, i) => i + 1).map((n) => {

@@ -34,6 +34,12 @@ const saveRoutineTool: Anthropic.Tool = {
                   sets: { type: "number", description: "Target working sets (default 3)" },
                   rep_low: { type: "number" },
                   rep_high: { type: "number" },
+                  equipment: {
+                    type: "string",
+                    enum: ["barbell", "dumbbell", "cable", "machine", "smith", "bodyweight", "other"],
+                    description: "Infer from the exercise name (DB/dumbbell → dumbbell, cable/pulldown/pushdown → cable, bench/squat/deadlift/row with no qualifier → barbell)",
+                  },
+                  weight: { type: "number", description: "Current working weight in lb if the notes state one" },
                   notes: { type: "string", description: "Cues, machine settings, tempo — anything else from the notes" },
                 },
                 required: ["name"],
@@ -49,6 +55,15 @@ const saveRoutineTool: Anthropic.Tool = {
 };
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+// Owner's progression steps: dumbbells jump 5 lb, cable stacks 0.5 lb,
+// barbell bench 2.5 lb (micro plates), everything else 5.
+function incrementFor(equipment: string | null | undefined, name: string): number {
+  const eq = (equipment ?? "").toLowerCase();
+  if (eq === "cable") return 0.5;
+  if (eq === "barbell" && /bench/i.test(name)) return 2.5;
+  return 5;
+}
 
 // Paste raw workout notes → Claude structures them into split days + exercises.
 export async function POST(request: Request) {
@@ -95,6 +110,8 @@ export async function POST(request: Request) {
         sets?: number;
         rep_low?: number;
         rep_high?: number;
+        equipment?: string;
+        weight?: number;
         notes?: string;
       }[];
     }[];
@@ -140,6 +157,9 @@ export async function POST(request: Request) {
           target_sets: Number.isInteger(ex.sets) && ex.sets! > 0 ? ex.sets : 3,
           rep_low: Number.isInteger(ex.rep_low) ? ex.rep_low : null,
           rep_high: Number.isInteger(ex.rep_high) ? ex.rep_high : null,
+          equipment: ex.equipment ?? null,
+          increment_lb: incrementFor(ex.equipment, ex.name),
+          current_weight: Number.isFinite(Number(ex.weight)) && Number(ex.weight) > 0 ? Number(ex.weight) : null,
           notes: ex.notes ?? null,
           position: ei,
           active: true,
