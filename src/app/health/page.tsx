@@ -7,12 +7,12 @@ import { HealthUpload } from "@/components/health-upload";
 import { DexaRow } from "@/components/dexa-row";
 import { PanelRow } from "@/components/panel-row";
 import { OuraBackfillButton } from "@/components/oura-backfill-button";
+import { HU } from "@/lib/palette";
 import {
   CollapsibleCategory,
   ColumnHeads,
   MetricRow,
   ExpandDetail,
-  HU,
   type RowStatus,
 } from "@/components/health-ui";
 import { LightTrend } from "@/components/light-trend";

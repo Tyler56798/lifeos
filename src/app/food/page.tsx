@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
 import { getShellData } from "@/lib/shell-data";
-import { HU } from "@/components/health-ui";
+import { HU } from "@/lib/palette";
 import { TakeButton } from "@/components/take-button";
 import { WaterButton } from "@/components/water-button";
 import { cycleStatus, dueOn, todayET, type Compound as CompoundT } from "@/lib/supplements";

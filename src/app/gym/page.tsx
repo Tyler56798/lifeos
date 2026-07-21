@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
 import { getShellData } from "@/lib/shell-data";
-import { HU } from "@/components/health-ui";
+import { HU } from "@/lib/palette";
 import { GymDayPicker, ExerciseCard, GymImport } from "@/components/gym-ui";
 import { SmolovPanel, SmolovStart } from "@/components/smolov-panel";
 import { todayET } from "@/lib/supplements";
@@ -51,7 +51,9 @@ export default async function GymPage() {
         .order("position"),
       supabase
         .from("gym_exercises")
-        .select("id, day_id, name, muscle_group, target_sets, rep_low, rep_high, notes, position")
+        .select(
+          "id, day_id, name, muscle_group, target_sets, rep_low, rep_high, notes, position, equipment, increment_lb, current_weight"
+        )
         .eq("active", true)
         .order("position"),
       supabase

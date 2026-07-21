@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { HU } from "@/components/health-ui";
+import { HU } from "@/lib/palette";
 import type { GymDay, GymExercise, GymSet, OverloadHint } from "@/lib/gym";
 
 // ---------- Day picker ----------

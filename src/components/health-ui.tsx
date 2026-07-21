@@ -1,21 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { HU } from "@/lib/palette";
 
-// Humanaut-style design tokens (light theme)
-export const HU = {
-  ink: "#0c0d0e",
-  sub: "#4a4e52",
-  faint: "#8b9095",
-  hairline: "#e9e9e9",
-  accent: "#ee5f33", // coral orange — chevrons, CTAs
-  teal: "#3aa3bd", // in-range result bar
-  tealWash: "#bcd8e0", // out-of-range washed bar
-  optimal: "#189a5c",
-  normal: "#2d7f9d",
-  out: "#d64848",
-  tan: "#c9a24b",
-};
+// Humanaut-style design tokens (light theme) — canonical values live in
+// @/lib/palette so server components can import them too; re-exported here
+// for existing client-side imports.
+export { HU };
 
 export type RowStatus = "optimal" | "normal" | "out";
 

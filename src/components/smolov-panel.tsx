@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { HU } from "@/components/health-ui";
+import { HU } from "@/lib/palette";
 import { smolovPlan, type GymSet, type SmolovState } from "@/lib/gym";
 
 // The Smolov-mode week, built from the owner's own exercises: incline bench 4×,
