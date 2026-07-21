@@ -941,7 +941,7 @@ Rules:
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
       const response = await anthropic.messages.create({
         model: MODEL,
-        max_tokens: 1024,
+        max_tokens: 8192,
         system,
         tools,
         messages,
@@ -959,7 +959,18 @@ Rules:
         (b): b is Anthropic.ToolUseBlock => b.type === "tool_use"
       );
 
-      if (response.stop_reason !== "tool_use" || toolUses.length === 0) {
+      // Truncated before a single complete tool call: nothing was saved — say so
+      // instead of letting the empty reply turn into a false "Done."
+      if (response.stop_reason === "max_tokens" && toolUses.length === 0) {
+        reply =
+          "I got cut off before saving any of that — nothing was logged. " +
+          "Send it again, splitting it into a couple of messages.";
+        break;
+      }
+
+      // Run every complete tool call we got, even on a truncated response —
+      // the next round sees the results and re-issues whatever is missing.
+      if (toolUses.length === 0) {
         reply = textParts.join("\n").trim();
         break;
       }
@@ -982,6 +993,33 @@ Rules:
     return NextResponse.json({ error: detail }, { status: 502 });
   }
 
+  // Tool rounds exhausted without a closing message — ask for a summary of what
+  // actually ran rather than claiming a bare "Done."
+  if (!reply) {
+    try {
+      const summary = await anthropic.messages.create({
+        model: MODEL,
+        max_tokens: 300,
+        system,
+        messages: [
+          ...messages,
+          {
+            role: "user",
+            content:
+              "Stop calling tools. In one or two sentences, tell me exactly what you logged " +
+              "and anything you did NOT get to.",
+          },
+        ],
+      });
+      reply = summary.content
+        .filter((b): b is Anthropic.TextBlock => b.type === "text")
+        .map((b) => b.text)
+        .join("\n")
+        .trim();
+    } catch {
+      // fall through
+    }
+  }
   if (!reply) reply = "Done.";
   await admin.from("chat_messages").insert({ user_id: user.id, role: "assistant", content: reply });
 
