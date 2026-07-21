@@ -6,7 +6,6 @@ import { canonicalizeMarker } from "@/lib/markers";
 import { HealthUpload } from "@/components/health-upload";
 import { DexaRow } from "@/components/dexa-row";
 import { PanelRow } from "@/components/panel-row";
-import { NutritionReportButton } from "@/components/nutrition-report-button";
 import { OuraBackfillButton } from "@/components/oura-backfill-button";
 import {
   CollapsibleCategory,
@@ -69,23 +68,19 @@ export default async function HealthPage() {
   const [
     { data: weights },
     { data: latestMetrics },
-    { data: macros },
     { data: oura },
     { data: ouraToken },
     { data: dexas },
     { data: panels },
     { data: recentWorkouts },
-    { data: reports },
   ] = await Promise.all([
     supabase.from("health_metrics").select("date, value").eq("type", "weight").order("date").limit(730),
     supabase.from("health_metrics").select("type, value, unit, date").order("date", { ascending: false }).limit(40),
-    supabase.from("macros").select("date, protein_g, carbs_g, fat_g, calories").order("date", { ascending: false }).limit(7),
     supabase.from("oura_daily").select("date, readiness, sleep_score, hrv, resting_hr, total_sleep_hours").order("date").limit(4000),
     supabase.from("oura_tokens").select("user_id").maybeSingle(),
     supabase.from("dexa_scans").select("id, date, body_fat_pct, lean_mass_lb, fat_mass_lb, note").order("date"),
     supabase.from("blood_panels").select("id, date, note, extracted_json, created_at").order("date", { ascending: false, nullsFirst: false }),
     supabase.from("workouts").select("date, type, detail").order("date", { ascending: false }).limit(7),
-    supabase.from("weekly_reports").select("week_start, content").order("week_start", { ascending: false }).limit(1),
   ]);
 
   // ---------- Vitals ----------
@@ -208,7 +203,6 @@ export default async function HealthPage() {
     }
   }
 
-  const latestReport = reports?.[0];
   const shell = await getShellData(supabase);
 
   return (
@@ -677,57 +671,6 @@ export default async function HealthPage() {
             Upload a DEXA scan to anchor body-fat, lean-mass, and fat-mass tracking.
           </p>
         )}
-        </CollapsibleCategory>
-
-        {/* ---------- NUTRITION ---------- */}
-        <CollapsibleCategory name="Nutrition" action={<NutritionReportButton />}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-xl p-5" style={{ border: `1px solid ${HU.hairline}` }}>
-            <p className="mb-3 text-sm font-semibold">Macros · last 7 days</p>
-            {macros?.length ? (
-              <ul className="space-y-1.5 text-sm">
-                {macros.map((m) => (
-                  <li key={String(m.date)} className="flex items-baseline gap-2">
-                    <span className="w-16 shrink-0 text-xs" style={{ color: HU.faint }}>
-                      {fmtDay(String(m.date))}
-                    </span>
-                    <span>
-                      {m.protein_g ?? "—"}p · {m.carbs_g ?? "—"}c · {m.fat_g ?? "—"}f
-                    </span>
-                    <span className="ml-auto text-xs" style={{ color: HU.faint }}>
-                      {m.calories ?? "—"} cal
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs" style={{ color: HU.faint }}>
-                Dictate what you eat — &ldquo;300g potatoes and two eggs&rdquo; — macros and micros
-                are estimated per meal.
-              </p>
-            )}
-          </div>
-          <div className="rounded-xl p-5" style={{ border: `1px solid ${HU.hairline}` }}>
-            <p className="mb-3 text-sm font-semibold">
-              Weekly report
-              {latestReport && (
-                <span className="ml-2 text-xs font-normal" style={{ color: HU.faint }}>
-                  week of {String(latestReport.week_start)}
-                </span>
-              )}
-            </p>
-            {latestReport ? (
-              <p className="whitespace-pre-wrap text-[13px] leading-relaxed" style={{ color: "#3c4043" }}>
-                {latestReport.content}
-              </p>
-            ) : (
-              <p className="text-xs" style={{ color: HU.faint }}>
-                Generated every Sunday night from the week&apos;s food logs: micronutrient status
-                plus what to keep, reduce, and add.
-              </p>
-            )}
-          </div>
-        </div>
         </CollapsibleCategory>
 
         {/* ---------- WORKOUTS ---------- */}
