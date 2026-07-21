@@ -26,13 +26,17 @@ html {
 /* Demo privacy mode — .priv always wraps a bare number (never words); the
    number blurs in place so commas/decimals keep their shape and alignment. */
 :root[data-privacy="on"] .priv {
-  filter: blur(6px);
+  /* em-based so a 5xl hero number is as unreadable as small print */
+  filter: blur(0.22em);
   user-select: none;
 }
 /* Charts marked .priv-chart keep their shapes and date/month axis; the value
-   axis and goal-line labels blur, tooltips disappear. */
-:root[data-privacy="on"] .priv-chart .recharts-yAxis,
-:root[data-privacy="on"] .priv-chart .recharts-reference-line text {
+   axis and goal-line labels blur, tooltips disappear. Recharts renders y-axis
+   tick labels in a separate z-index layer whose class is
+   "recharts-yAxis-tick-labels" — the substring match covers every variant. */
+:root[data-privacy="on"] .priv-chart [class*="recharts-yAxis"],
+:root[data-privacy="on"] .priv-chart .recharts-reference-line text,
+:root[data-privacy="on"] .priv-chart .recharts-label {
   filter: blur(4px);
 }
 :root[data-privacy="on"] .priv-chart .recharts-tooltip-wrapper {

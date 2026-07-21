@@ -294,3 +294,15 @@ supplement stack to seed when owner provides.
 - overflow-x: clip on html/body — nothing can create sideways scroll.
 - MetricRow/ColumnHeads: range bar, sparkline, and normal-range column are
   desktop-only; mobile rows are name + value + chevron (details on expand).
+
+## Masking v4 — blur, finalized (2026-07-21)
+
+- .priv = blur(0.22em) — scales with font size so the 5xl net-worth number is
+  as unreadable as small print; commas/decimals keep their shape.
+- Charts: recharts puts y-axis tick labels in a SEPARATE z-index layer classed
+  "recharts-yAxis-tick-labels" (NOT inside .recharts-yAxis) — the CSS uses
+  [class*="recharts-yAxis"] substring match. Dates/months never masked.
+- Debugging trap: a frozen Chrome renderer serves stale screenshots while JS
+  still executes — computed styles said blur applied, paint said otherwise.
+  Reload the tab before trusting pixels.
+- Vanguard → "Vanguard Brokerage"; all SoFi accounts lose trailing ••1234.
