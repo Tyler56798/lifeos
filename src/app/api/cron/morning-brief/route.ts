@@ -31,6 +31,7 @@ async function briefForUser(admin: Admin, userId: string) {
     { data: yMacros },
     { data: lastWeight },
     { data: waterGoal },
+    { data: macroOverridesRow },
     { count: unreviewed },
     { data: commitments },
   ] = await Promise.all([
@@ -41,6 +42,7 @@ async function briefForUser(admin: Admin, userId: string) {
     admin.from("macros").select("calories, protein_g").eq("user_id", userId).eq("date", yesterday).maybeSingle(),
     admin.from("health_metrics").select("value").eq("user_id", userId).eq("type", "weight").order("date", { ascending: false }).limit(1),
     admin.from("user_settings").select("value").eq("user_id", userId).eq("key", "water_goal_oz").maybeSingle(),
+    admin.from("user_settings").select("value").eq("user_id", userId).eq("key", "macro_targets").maybeSingle(),
     admin.from("transactions").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("reviewed", false),
     admin
       .from("task_commitments")
@@ -82,7 +84,10 @@ async function briefForUser(admin: Admin, userId: string) {
   }
 
   // Yesterday's fuel vs target (Smolov adds its surplus)
-  const targets = macroTargets(lastWeight?.[0] ? Number(lastWeight[0].value) : null);
+  const targets = macroTargets(
+    lastWeight?.[0] ? Number(lastWeight[0].value) : null,
+    (macroOverridesRow?.value ?? null) as import("@/lib/nutrition-targets").MacroOverrides | null
+  );
   const calTarget = targets.calories.target + (smolov ? 400 : 0);
   if (yMacros?.calories != null) {
     const diff = Math.round(Number(yMacros.calories) - calTarget);

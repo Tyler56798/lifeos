@@ -39,16 +39,23 @@ export const MICRO_TARGETS: NutrientTarget[] = [
   { key: "iron_mg", label: "Iron", unit: "mg", target: 10, kind: "limit", rda: "8 mg", note: "male target ≈ RDA; excess iron accumulates — treat as a ceiling-ish mark" },
 ];
 
-// Macro targets. Protein scales with the latest logged bodyweight (1 g/lb —
-// the muscle-protein-synthesis plateau); the rest are maintenance estimates
-// for ~178 lb active male (NOTES.md assumption — say the word to change them).
-export function macroTargets(weightLb: number | null) {
+// Owner-set overrides, stored in user_settings under key "macro_targets".
+export type MacroOverrides = Partial<
+  Record<"calories" | "protein_g" | "carbs_g" | "fat_g", number>
+>;
+
+// Macro targets. Protein defaults to the latest logged bodyweight (1 g/lb —
+// the muscle-protein-synthesis plateau); the rest are maintenance estimates.
+// Anything the owner sets via chat ("set my carbs to 350") overrides the default.
+export function macroTargets(weightLb: number | null, overrides?: MacroOverrides | null) {
   const protein = Math.round(weightLb ?? 175);
+  const o = overrides ?? {};
+  const ok = (v: unknown): v is number => Number.isFinite(Number(v)) && Number(v) > 0;
   return {
-    calories: { label: "Calories", unit: "kcal", target: 2800 },
-    protein_g: { label: "Protein", unit: "g", target: protein },
-    carbs_g: { label: "Carbs", unit: "g", target: 300 },
-    fat_g: { label: "Fat", unit: "g", target: 90 },
+    calories: { label: "Calories", unit: "kcal", target: ok(o.calories) ? Number(o.calories) : 2800 },
+    protein_g: { label: "Protein", unit: "g", target: ok(o.protein_g) ? Number(o.protein_g) : protein },
+    carbs_g: { label: "Carbs", unit: "g", target: ok(o.carbs_g) ? Number(o.carbs_g) : 300 },
+    fat_g: { label: "Fat", unit: "g", target: ok(o.fat_g) ? Number(o.fat_g) : 90 },
   } as const;
 }
 

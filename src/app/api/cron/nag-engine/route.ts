@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPush, type PushPayload } from "@/lib/push";
 import { dueOn, todayET, type Compound } from "@/lib/supplements";
 import { etHour, getWaterState } from "@/lib/water";
+import { smolovState, weekdayOf, type SmolovSettings } from "@/lib/gym";
 
 export const maxDuration = 60;
 
@@ -58,6 +59,9 @@ async function runForUser(admin: Admin, userId: string) {
     { data: commitments },
     { data: weightToday },
     { data: nagRows },
+    { data: gymDayRows },
+    { data: gymSetsToday },
+    { data: smolovRow },
     water,
   ] = await Promise.all([
     admin.from("compounds").select("*").eq("user_id", userId).eq("active", true),
@@ -81,6 +85,9 @@ async function runForUser(admin: Admin, userId: string) {
       .eq("date", today)
       .limit(1),
     admin.from("nag_state").select("kind, target_key, level, last_sent_at").eq("user_id", userId),
+    admin.from("gym_days").select("id, name, default_weekday").eq("user_id", userId).eq("active", true),
+    admin.from("gym_sets").select("id").eq("user_id", userId).eq("date", today).limit(1),
+    admin.from("user_settings").select("value").eq("user_id", userId).eq("key", "smolov").maybeSingle(),
     getWaterState(admin, userId),
   ]);
 
@@ -143,6 +150,40 @@ async function runForUser(admin: Admin, userId: string) {
         }),
       });
     }
+  }
+
+  // ---- Gym session (no sets logged on a scheduled training day) ----
+  const smolovSettings = (smolovRow?.value ?? null) as SmolovSettings | null;
+  const smolovNow = smolovSettings ? smolovState(smolovSettings, today) : null;
+  const plannedGym =
+    smolovNow?.phase === "running"
+      ? smolovNow.session
+        ? `Smolov ${smolovNow.session.sets}×${smolovNow.session.reps}`
+        : null // Smolov off-days are optional accessories — no nag
+      : (gymDayRows ?? []).find(
+          (d) => d.default_weekday === weekdayOf(today) && !/smolov/i.test(d.name)
+        )?.name ?? null;
+  if (plannedGym && !gymSetsToday?.length && hour >= 17 && hour <= 21.5) {
+    const isSmolovDay = !!smolovNow?.session;
+    push({
+      rank: isSmolovDay ? 2 : 3,
+      kind: "gym",
+      targetKey: today,
+      minGapHours: 2.5,
+      payload: (level) => ({
+        title:
+          level === 0
+            ? `Gym day: ${plannedGym}`
+            : isSmolovDay
+              ? "Smolov session still not logged"
+              : "Training day is slipping away",
+        body: isSmolovDay
+          ? `No sets logged. Skipping a Smolov session breaks the cycle — get it in tonight or shift the week tomorrow.`
+          : `${plannedGym} is on the schedule and nothing's logged. Get in, or pick a different day on the Gym tab so the week shifts honestly.`,
+        url: isSmolovDay ? "/smolov" : "/gym",
+        tag: "gym",
+      }),
+    });
   }
 
   // ---- Morning weigh-in ----

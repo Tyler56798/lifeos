@@ -223,6 +223,26 @@ const tools: Anthropic.Tool[] = [
     },
   },
   {
+    name: "set_macro_targets",
+    description:
+      "Change the daily macro targets the Food bars fill toward: 'set my calorie goal to 3000', " +
+      "'bump protein to 180', 'carbs 350, fat 80'. Only the named macros change; the rest keep " +
+      "their current values (protein defaults to 1 g per lb bodyweight, calories 2800, carbs " +
+      "300 g, fat 90 g). The Smolov surplus (+400 kcal) stacks on top while that mode runs. " +
+      "reset=true returns everything to defaults.",
+    input_schema: {
+      type: "object",
+      properties: {
+        calories: { type: "number", description: "Daily kcal target" },
+        protein_g: { type: "number" },
+        carbs_g: { type: "number" },
+        fat_g: { type: "number" },
+        reset: { type: "boolean", description: "true → clear all overrides back to defaults" },
+      },
+      required: [],
+    },
+  },
+  {
     name: "log_daily",
     description:
       "Daily-log entries that feed the correlation charts: 'had a few drinks last night' → " +
@@ -606,6 +626,33 @@ async function runTool(
   const dateOr = (v: unknown) =>
     typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : todayET();
 
+  if (name === "set_macro_targets") {
+    if (input.reset === true) {
+      await admin.from("user_settings").delete().eq("user_id", userId).eq("key", "macro_targets");
+      return JSON.stringify({ ok: true, reset: true });
+    }
+    const { data: existing } = await admin
+      .from("user_settings")
+      .select("value")
+      .eq("user_id", userId)
+      .eq("key", "macro_targets")
+      .maybeSingle();
+    const current = (existing?.value ?? {}) as Record<string, number>;
+    const next: Record<string, number> = { ...current };
+    for (const k of ["calories", "protein_g", "carbs_g", "fat_g"] as const) {
+      const v = Number(input[k]);
+      if (Number.isFinite(v) && v > 0) next[k] = v;
+    }
+    if (!Object.keys(next).length) {
+      return JSON.stringify({ error: "name at least one target (calories/protein_g/carbs_g/fat_g)" });
+    }
+    const { error } = await admin
+      .from("user_settings")
+      .upsert({ user_id: userId, key: "macro_targets", value: next }, { onConflict: "user_id,key" });
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({ ok: true, targets: next });
+  }
+
   if (name === "log_daily") {
     const date = dateOr(input.date);
     const { data: existing } = await admin
@@ -985,6 +1032,7 @@ Rules:
 - Health logging is live: weight/BP/resting HR (log_health_metric), workouts (log_workout).
 - Daily log: any mention of drinking ("had drinks at the wedding", "stayed sober") → log_daily for the night it happened. It feeds the correlation charts on Health Data.
 - Lifting: "bench 185 for 8" mid-workout → log_lift (one call per set). Confirm with sets done vs target and whether they beat last session ("set 2/4 logged — last time was 185×7, that's a beat"). Dumbbell shorthand "the 70s" = 70 lb. log_workout is only for cardio or gym visits outside the routine.
+- Macro goals: "set my calories to 3000" / "protein goal 180" → set_macro_targets (partial updates fine; reset=true restores defaults).
 - Food: when the user describes what they ate ("300g potatoes and 2 eggs"), use log_food and estimate macros + micronutrients yourself. Only use log_macros when they state macro totals directly. Confirm food logs briefly with your macro estimate ("logged — ~52p/64c/12f, 580 cal").
 - Supplements: "took X" → log_supplement_intake per compound. Match generously against the stack above ("my peptide"/"MK" = Ibutamoren).
 - Water: "finished a bottle"/"killed my water" → log_water. Mention remaining bottles to hit the goal. If bottle size or goal is NOT SET and the user mentions water, ask for it once and save with set_water_bottle / set_water_goal.

@@ -252,3 +252,14 @@ supplement stack to seed when owner provides.
   commitments due today.
 - PENDING Vercel Pro payment (owner doing it): flip nag-engine back to
   */30 * * * * in vercel.json and redeploy.
+
+## Pro-plan cadence + macro goals (2026-07-21)
+
+- Vercel Pro active: nag-engine back to */30, plaid-sync every 6h, weekly-digest
+  Sunday 6pm ET (gym sessions, food adherence vs target, water days hit,
+  promises kept, drink nights, month income).
+- Gym nag: scheduled day with zero sets by 5pm ET → push at 5/7:30/9:30pm;
+  Smolov bench days rank higher and link to /smolov. Smolov off-days never nag.
+- macro_targets user_setting overrides the Food-bar targets; chat tool
+  set_macro_targets does partial updates ('bump protein to 180'), reset=true
+  restores defaults. Smolov +400 kcal stacks on top of overrides.

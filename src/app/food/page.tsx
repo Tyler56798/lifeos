@@ -137,7 +137,7 @@ export default async function FoodPage() {
       .limit(1),
     supabase.from("compounds").select("*").eq("active", true).order("kind").order("name"),
     supabase.from("supplement_intake").select("compound_id").eq("date", today),
-    supabase.from("user_settings").select("key, value").in("key", ["water_bottle_oz", "water_goal_oz", "smolov"]),
+    supabase.from("user_settings").select("key, value").in("key", ["water_bottle_oz", "water_goal_oz", "smolov", "macro_targets"]),
     supabase.from("water_intake").select("amount_oz").eq("date", today),
     getShellData(supabase),
   ]);
@@ -151,7 +151,10 @@ export default async function FoodPage() {
   const microsToday = sumMicros(todayLogs);
   const microsWeek = sumMicros(logs);
 
-  const baseT = macroTargets(lastWeight?.[0] ? Number(lastWeight[0].value) : null);
+  const macroOverrides = (waterSettings?.find((s) => s.key === "macro_targets")?.value ?? null) as
+    | import("@/lib/nutrition-targets").MacroOverrides
+    | null;
+  const baseT = macroTargets(lastWeight?.[0] ? Number(lastWeight[0].value) : null, macroOverrides);
   const macroT = smolovRunning
     ? { ...baseT, calories: { ...baseT.calories, target: baseT.calories.target + 400 } }
     : baseT;
