@@ -96,6 +96,23 @@ export function TransactionList({
     }
   }
 
+  async function unreview(id: string) {
+    setSavingId(id);
+    try {
+      const res = await fetch("/api/transactions/unreview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (res.ok) {
+        setRows((r) => r.map((t) => (t.id === id ? { ...t, reviewed: false } : t)));
+        router.refresh();
+      }
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   async function markSold(accountId: string) {
     const res = await fetch("/api/flipping/sold", {
       method: "POST",
@@ -163,7 +180,14 @@ export function TransactionList({
             ✓ Correct
           </button>
         ) : (
-          <span className="text-xs text-[#9aa0a6]">reviewed</span>
+          <button
+            onClick={() => unreview(t.id)}
+            disabled={savingId === t.id}
+            title="Send back to the review queue — category and splits stay until you re-review"
+            className="rounded-md border border-[#d9d9d9] px-2 py-1 text-xs text-[#565b60] hover:border-[#9aa0a6] hover:text-[#17181a] disabled:opacity-40"
+          >
+            ↺ Un-review
+          </button>
         )}
         {t.refund_status === "pending" && (
           <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-amber-700">
@@ -238,7 +262,8 @@ export function TransactionList({
   }
 
   const current = unreviewed[0];
-  const total = transactions.filter((t) => !t.reviewed).length;
+  // Un-reviewing can grow the queue past the initial count — keep the counter sane
+  const total = Math.max(transactions.filter((t) => !t.reviewed).length, unreviewed.length);
   const done = total - unreviewed.length;
   const groups = groupCategories(categories);
 
