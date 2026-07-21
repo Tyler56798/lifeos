@@ -647,7 +647,7 @@ function AccountRow({ a, indent }: { a: Account; indent?: boolean }) {
           stale
         </span>
       )}
-      <span className="ml-auto shrink-0 tabular-nums priv" style={{ color: "#3c4043" }}>
+      <span className="ml-auto shrink-0 text-right tabular-nums priv" style={{ color: "#3c4043" }}>
         {usd.format(Number(a.current_value))}
       </span>
     </li>
@@ -660,7 +660,9 @@ function AccountGroup({ title, accounts }: { title: string; accounts: Account[] 
   const flippingTotal = flipping.reduce((s, a) => s + Number(a.current_value), 0);
 
   return (
-    <div>
+    // min-w-0 so long account names truncate INSIDE the card instead of
+    // pushing the value column past the rounded border
+    <div className="min-w-0">
       <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider" style={{ color: SUB }}>
         {title}
       </h3>

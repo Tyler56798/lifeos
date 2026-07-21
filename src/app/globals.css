@@ -23,27 +23,17 @@ html {
   font-size: 17px;
 }
 
-/* Demo privacy mode — every .priv element (always a bare number, never words)
-   is replaced by asterisks at its own font size and color. */
+/* Demo privacy mode — .priv always wraps a bare number (never words); the
+   number blurs in place so commas/decimals keep their shape and alignment. */
 :root[data-privacy="on"] .priv {
-  position: relative;
-  visibility: hidden;
+  filter: blur(6px);
   user-select: none;
 }
-:root[data-privacy="on"] .priv::after {
-  content: "✱✱✱";
-  position: absolute;
-  inset: 0;
-  visibility: visible;
-  display: inline-flex;
-  align-items: center;
-  overflow: hidden;
-}
-/* Charts marked .priv-chart keep their shapes and date axis; the value axis,
-   tooltips, and goal-line labels go quiet. */
-:root[data-privacy="on"] .priv-chart .recharts-yAxis text,
+/* Charts marked .priv-chart keep their shapes and date/month axis; the value
+   axis and goal-line labels blur, tooltips disappear. */
+:root[data-privacy="on"] .priv-chart .recharts-yAxis,
 :root[data-privacy="on"] .priv-chart .recharts-reference-line text {
-  opacity: 0;
+  filter: blur(4px);
 }
 :root[data-privacy="on"] .priv-chart .recharts-tooltip-wrapper {
   display: none;

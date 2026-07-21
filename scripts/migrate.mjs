@@ -35,6 +35,11 @@ try {
   await client.query(
     "create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())"
   );
+  // Never expose the tracking table through the API roles (Supabase advisor:
+  // rls_disabled_in_public). The runner connects as postgres and bypasses RLS.
+  await client.query(
+    "alter table _migrations enable row level security; revoke all on _migrations from anon, authenticated;"
+  );
 
   const dir = join(process.cwd(), "supabase", "migrations");
   const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
