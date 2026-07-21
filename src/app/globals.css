@@ -23,12 +23,11 @@ html {
   font-size: 17px;
 }
 
-/* Demo privacy mode — .priv always wraps a bare number (never words); the
-   number blurs in place so commas/decimals keep their shape and alignment. */
-:root[data-privacy="on"] .priv {
-  /* em-based so a 5xl hero number is as unreadable as small print */
-  filter: blur(0.22em);
-  user-select: none;
+/* Demo privacy mode — no blur. PrivacyMasker rewrites every .priv number
+   with random digits; until it has run, keep the real value invisible so
+   nothing flashes on load. */
+:root[data-privacy="on"] .priv:not([data-priv-masked]) {
+  visibility: hidden;
 }
 /* Finance charts don't blur — in privacy mode they render randomly generated
    dummy data instead (see usePrivacy in charts.tsx), so shapes, axes, and

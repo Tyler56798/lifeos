@@ -315,3 +315,14 @@ supplement stack to seed when owner provides.
   bars 300-11.5k, NW change bars -2.5k..7.5k. Real dates/months kept, axes and
   tooltips visible — the app demos naturally while revealing nothing.
 - Text numbers (.priv) still blur at 0.22em.
+
+## Privacy mode v5 — dummy numbers everywhere, blur removed (2026-07-21)
+
+- PrivacyMasker (mounted in AppShell) rewrites every .priv element's digits
+  with random ones — format-preserving: commas kept, cents keep 2 digits,
+  years stay 20XX, day-of-month stays 1-28. Originals in data-priv-real,
+  restored on toggle-off; MutationObserver re-masks after router.refresh.
+- Pre-paint inline script in layout sets data-privacy from localStorage so
+  real numbers never flash; CSS hides unmasked .priv until the masker runs
+  (suppressHydrationWarning on <html> for the pre-paint attribute).
+- Charts already render randomized series. Blur is fully gone.
