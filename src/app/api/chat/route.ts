@@ -134,7 +134,9 @@ const tools: Anthropic.Tool[] = [
           description:
             "Estimated micronutrients, numeric values with unit-suffixed keys: fiber_g, sodium_mg, " +
             "potassium_mg, calcium_mg, iron_mg, magnesium_mg, zinc_mg, vitamin_a_mcg, vitamin_c_mg, " +
-            "vitamin_d_mcg, vitamin_b12_mcg, folate_mcg, omega3_g. Include the ones this food meaningfully provides.",
+            "vitamin_d_mcg, vitamin_e_mg, vitamin_k_mcg, vitamin_b6_mg, vitamin_b12_mcg, folate_mcg, " +
+            "selenium_mcg, choline_mg, omega3_g. Include every one this food meaningfully provides — " +
+            "the Food tab tracks all of them against daily targets.",
         },
         date: { type: "string", description: "YYYY-MM-DD; omit for today" },
       },

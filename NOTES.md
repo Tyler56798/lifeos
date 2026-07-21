@@ -138,6 +138,8 @@ supplement stack to seed when owner provides.
 7. Water tracked in **fluid ounces**; pace assumes even drinking **8am–10pm ET**; a "behind" nag needs a deficit > max(1 bottle, 10% of goal).
 8. Quiet hours **10pm–8am ET** (hardcoded default in the nag cron; `user_settings` can carry an override later).
 9. Committing a task also overwrites its `deadline` so every surface shows the promised time.
+10. Food tab targets (2026-07-21, owner asked for "true optimal, not FDA"): curated optimal-intake table in `src/lib/nutrition-targets.ts` (e.g. vit D 50mcg/2000IU, C 400mg, potassium 4700mg, choline 700mg; sodium/iron/selenium treated as limits). Macros: protein = 1g/lb of latest logged weight, calories 2800 / carbs 300g / fat 90g as maintenance estimates for ~178lb — owner should correct if cutting/bulking. Week = Monday-start ET. Micro set expanded (+E, K, B6, selenium, choline) in the log_food tool.
+11. "Vault" (owner, 2026-07-21) was dictation garble for water tracking — no Vault feature exists or is planned.
 
 ## Phase 1 implementation notes (2026-07-19)
 

@@ -22,7 +22,7 @@ export function AppShell({
   notifications = [],
   children,
 }: {
-  active: "home" | "health" | "finance" | "transactions";
+  active: "home" | "health" | "food" | "finance" | "transactions";
   chatMessages: ChatMessage[];
   notifications?: string[];
   children: React.ReactNode;
@@ -66,6 +66,7 @@ export function AppShell({
         <div className="mt-1">
           <p className="flex items-center gap-2 px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}><IconPulse size={16} /> Health</p>
           {navItem("/health", "Health Data", active === "health", true)}
+          {navItem("/food", "Food", active === "food", true)}
           {navItem("/health#supplements", "Supplements", false, true)}
         </div>
         <div className="mt-1">
@@ -85,6 +86,7 @@ export function AppShell({
           <nav className="mr-auto flex gap-3 text-xs sm:hidden" style={{ color: SUB }}>
             <Link href="/">Home</Link>
             <Link href="/health">Health</Link>
+            <Link href="/food">Food</Link>
             <Link href="/finance">Finance</Link>
             <Link href="/transactions">Txns</Link>
           </nav>
