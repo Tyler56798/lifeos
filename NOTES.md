@@ -222,3 +222,18 @@ supplement stack to seed when owner provides.
   +5 lb (+10 if ≥100 lb); otherwise "beat last time" with last session shown.
 - Chat: log_lift ("bench 185 for 8") appends the next set today and pins the
   day's session. log_workout stays for cardio / off-routine.
+
+## Gym v2 + Phase 6 (2026-07-21)
+
+- Day view groups exercises by muscle (chest/back/legs/shoulders/biceps/triceps/abs).
+- "Mark whole day done" logs every remaining set at working weight × target reps
+  (already-checked sets untouched). Smolov sessions have the same one-tap button.
+- Smolov overwrites the CURRENT week (week 1 = this past Monday) and locks the
+  page: no day picker, split hidden, accessories rendered from the owner's own
+  exercises per weekday (Tue back/bi/abs, Thu legs/abs, light adds on bench days).
+- Phase 6 shipped: daily_log table, log_daily chat tool (alcohol/nights + notes),
+  Correlations & Daily Log section on Health Data — readiness/sleep overlay with
+  morning-after markers + after-drink vs sober averages. Kept-commitment rate
+  was already live (Phase 5). Notification tuning constrained by Hobby's daily
+  cron limit (nag engine runs 6pm ET daily until Pro/external trigger).
+- ALL PROJECT_SPEC PHASES (0-6) COMPLETE.

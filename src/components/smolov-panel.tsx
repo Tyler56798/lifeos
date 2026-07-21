@@ -70,7 +70,7 @@ export function SmolovStart() {
         className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
         style={{ background: HU.normal }}
       >
-        {busy ? "Setting up…" : "Start (next Monday)"}
+        {busy ? "Setting up…" : "Start — this week becomes week 1"}
       </button>
       <button onClick={() => setOpen(false)} className="text-xs" style={{ color: HU.faint }}>
         Cancel
@@ -189,6 +189,33 @@ export function SmolovPanel({
           <p className="mt-1 text-xs text-white/60">
             Rest 3–5 min between sets. Every set at the same weight — grind through it.
           </p>
+          {todaySets.length < state.session.sets && (
+            <button
+              onClick={async () => {
+                setBusySet(0);
+                try {
+                  const res = await fetch("/api/gym/complete-day", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      exercise_id: exerciseId,
+                      sets: state.session!.sets,
+                      reps: state.session!.reps,
+                      weight: state.weight,
+                    }),
+                  });
+                  if (res.ok) router.refresh();
+                } finally {
+                  setBusySet(null);
+                }
+              }}
+              disabled={busySet !== null}
+              className="mt-2 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+              style={{ background: "#189a5c" }}
+            >
+              ✓ Did all {state.session.sets} sets — mark session done
+            </button>
+          )}
           <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
             {Array.from({ length: state.session.sets }, (_, i) => i + 1).map((n) => {
               const l = logged.get(n);

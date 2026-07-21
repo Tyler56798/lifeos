@@ -62,6 +62,45 @@ export function GymDayPicker({
   );
 }
 
+// ---------- Mark the whole day done ----------
+export function CompleteDayButton({ dayId, remaining }: { dayId: string; remaining: number }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+
+  async function complete() {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/gym/complete-day", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ day_id: dayId }),
+      });
+      if (res.ok) router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (remaining <= 0) {
+    return (
+      <span className="rounded-lg px-3 py-2 text-xs font-semibold" style={{ color: HU.optimal }}>
+        ✓ Day complete
+      </span>
+    );
+  }
+  return (
+    <button
+      onClick={complete}
+      disabled={busy}
+      title="Logs every remaining set at its working weight and target reps — sets you already checked off stay as entered"
+      className="rounded-lg px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-40"
+      style={{ background: HU.optimal }}
+    >
+      {busy ? "Logging…" : "✓ Mark whole day done"}
+    </button>
+  );
+}
+
 // ---------- Exercise card with per-set check-off ----------
 export function ExerciseCard({
   exercise,

@@ -33,15 +33,15 @@ export async function POST(request: Request) {
     if (!Number.isFinite(oneRm) || oneRm < 45 || oneRm > 1000) {
       return NextResponse.json({ error: "one_rm (bench 1RM in lb) required" }, { status: 400 });
     }
-    // Start on a Monday: today if it is one, otherwise the next one.
+    // The program overwrites the CURRENT week: week 1 starts this past Monday.
     const today = todayET();
     let start = typeof body?.start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.start)
       ? body.start
       : today;
-    const shift = (8 - weekdayOf(start)) % 7;
-    if (shift > 0) {
+    const shiftBack = (weekdayOf(start) + 6) % 7; // Mon=0 … Sun=6
+    if (shiftBack > 0) {
       const d = new Date(start + "T12:00:00");
-      d.setDate(d.getDate() + shift);
+      d.setDate(d.getDate() - shiftBack);
       start = d.toISOString().slice(0, 10);
     }
 

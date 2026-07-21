@@ -17,6 +17,7 @@ import {
 } from "@/components/health-ui";
 import { LightTrend } from "@/components/light-trend";
 import { BpTrend, type BpPoint } from "@/components/bp-trend";
+import { CorrelationChart, type CorrelationPoint } from "@/components/correlation-chart";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Health Data — LifeOS" };
@@ -75,6 +76,7 @@ export default async function HealthPage() {
     { data: dexas },
     { data: panels },
     { data: recentWorkouts },
+    { data: dailyLogs },
   ] = await Promise.all([
     supabase.from("health_metrics").select("date, value").eq("type", "weight").order("date").limit(730),
     supabase.from("health_metrics").select("type, value, unit, date").order("date", { ascending: false }).limit(40),
@@ -89,6 +91,7 @@ export default async function HealthPage() {
     supabase.from("dexa_scans").select("id, date, body_fat_pct, lean_mass_lb, fat_mass_lb, note").order("date"),
     supabase.from("blood_panels").select("id, date, note, extracted_json, created_at").order("date", { ascending: false, nullsFirst: false }),
     supabase.from("workouts").select("date, type, detail").order("date", { ascending: false }).limit(7),
+    supabase.from("daily_log").select("date, drank_alcohol, drinks, notes").order("date", { ascending: false }).limit(120),
   ]);
 
   // ---------- Vitals ----------
@@ -236,6 +239,34 @@ export default async function HealthPage() {
   }
 
   const shell = await getShellData(supabase);
+
+  // ---------- Correlations (Phase 6) ----------
+  // Convention: daily_log.date is the night it happened, so the morning-after
+  // Oura scores live on the following date.
+  const drankNights = new Set(
+    (dailyLogs ?? []).filter((l) => l.drank_alcohol === true).map((l) => String(l.date))
+  );
+  const prevDay = (d: string) => {
+    const dt = new Date(d + "T12:00:00");
+    dt.setDate(dt.getDate() - 1);
+    return dt.toISOString().slice(0, 10);
+  };
+  const last60 = ouraRows.slice(-60);
+  const corrSeries: CorrelationPoint[] = last60.map((r) => ({
+    date: fmtDay(String(r.date)),
+    readiness: r.readiness != null ? Number(r.readiness) : null,
+    sleep: r.sleep_score != null ? Number(r.sleep_score) : null,
+    drankPrevNight: drankNights.has(prevDay(String(r.date))),
+  }));
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null);
+  const afterDrink = last60.filter((r) => r.readiness != null && drankNights.has(prevDay(String(r.date))));
+  const soberDays = last60.filter((r) => r.readiness != null && !drankNights.has(prevDay(String(r.date))));
+  const readinessAfterDrink = avg(afterDrink.map((r) => Number(r.readiness)));
+  const readinessSober = avg(soberDays.map((r) => Number(r.readiness)));
+  const sleepAfterDrink = avg(afterDrink.filter((r) => r.sleep_score != null).map((r) => Number(r.sleep_score)));
+  const sleepSober = avg(soberDays.filter((r) => r.sleep_score != null).map((r) => Number(r.sleep_score)));
+  const drinkNightCount = (dailyLogs ?? []).filter((l) => l.drank_alcohol === true).length;
+  const recentLogs = (dailyLogs ?? []).slice(0, 7);
 
   return (
     <AppShell active="health" chatMessages={shell.chatMessages} notifications={shell.notifications}>
@@ -710,6 +741,74 @@ export default async function HealthPage() {
             Upload a DEXA scan to anchor body-fat, lean-mass, and fat-mass tracking.
           </p>
         )}
+        </CollapsibleCategory>
+
+        {/* ---------- CORRELATIONS & DAILY LOG ---------- */}
+        <CollapsibleCategory name="Correlations & Daily Log">
+          <div className="rounded-xl p-5" style={{ border: `1px solid ${HU.hairline}` }}>
+            <div className="flex flex-wrap gap-2">
+              <span className="rounded-full border px-3 py-1 text-xs font-medium" style={{ borderColor: HU.hairline, color: HU.sub }}>
+                {drinkNightCount} drink night{drinkNightCount === 1 ? "" : "s"} logged
+              </span>
+              {readinessAfterDrink != null && readinessSober != null && (
+                <span
+                  className="rounded-full border px-3 py-1 text-xs font-medium"
+                  style={{
+                    borderColor: readinessAfterDrink < readinessSober ? HU.out : HU.optimal,
+                    color: readinessAfterDrink < readinessSober ? HU.out : HU.optimal,
+                  }}
+                >
+                  Readiness after drinking: {readinessAfterDrink.toFixed(0)} vs {readinessSober.toFixed(0)} sober
+                </span>
+              )}
+              {sleepAfterDrink != null && sleepSober != null && (
+                <span className="rounded-full border px-3 py-1 text-xs font-medium" style={{ borderColor: HU.hairline, color: HU.sub }}>
+                  Sleep score: {sleepAfterDrink.toFixed(0)} vs {sleepSober.toFixed(0)} sober
+                </span>
+              )}
+            </div>
+            {corrSeries.length >= 2 ? (
+              <>
+                <p className="mb-1 mt-4 text-xs font-semibold" style={{ color: HU.sub }}>
+                  Readiness & sleep, last {corrSeries.length} days — red dots are mornings after
+                  alcohol
+                </p>
+                <CorrelationChart data={corrSeries} />
+              </>
+            ) : (
+              <p className="mt-3 text-xs" style={{ color: HU.faint }}>
+                Connect Oura and log a few nights to see the overlay.
+              </p>
+            )}
+            {recentLogs.length > 0 && (
+              <div className="mt-4">
+                <p className="mb-1 text-xs font-semibold" style={{ color: HU.sub }}>
+                  Recent entries
+                </p>
+                <ul className="space-y-1 text-sm">
+                  {recentLogs.map((l) => (
+                    <li key={String(l.date)} className="flex items-baseline gap-2">
+                      <span className="w-16 shrink-0 text-xs" style={{ color: HU.faint }}>
+                        {fmtDay(String(l.date))}
+                      </span>
+                      <span style={{ color: HU.sub }}>
+                        {l.drank_alcohol === true
+                          ? `🍺 drank${l.drinks ? ` (${l.drinks})` : ""}`
+                          : l.drank_alcohol === false
+                            ? "no alcohol"
+                            : "—"}
+                        {l.notes ? ` · ${l.notes}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <p className="mt-3 text-xs" style={{ color: HU.faint }}>
+              Log by voice: &ldquo;had three drinks last night&rdquo; or &ldquo;stayed sober this
+              weekend&rdquo;.
+            </p>
+          </div>
         </CollapsibleCategory>
 
         {/* ---------- WORKOUTS ---------- */}

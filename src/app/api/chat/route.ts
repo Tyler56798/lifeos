@@ -223,6 +223,23 @@ const tools: Anthropic.Tool[] = [
     },
   },
   {
+    name: "log_daily",
+    description:
+      "Daily-log entries that feed the correlation charts: 'had a few drinks last night' → " +
+      "drank_alcohol=true, drinks if stated, date = the night it happened. 'Sober yesterday' → " +
+      "drank_alcohol=false. Free-form observations go in notes.",
+    input_schema: {
+      type: "object",
+      properties: {
+        drank_alcohol: { type: "boolean" },
+        drinks: { type: "number", description: "Number of drinks if stated" },
+        notes: { type: "string" },
+        date: { type: "string", description: "YYYY-MM-DD the log is about; omit for today" },
+      },
+      required: [],
+    },
+  },
+  {
     name: "set_water_bottle",
     description:
       "Save the size of the user's water bottle ('my bottle is 32 ounces' / 'my bottle is a liter' " +
@@ -589,6 +606,33 @@ async function runTool(
   const dateOr = (v: unknown) =>
     typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : todayET();
 
+  if (name === "log_daily") {
+    const date = dateOr(input.date);
+    const { data: existing } = await admin
+      .from("daily_log")
+      .select("drank_alcohol, drinks, notes")
+      .eq("user_id", userId)
+      .eq("date", date)
+      .maybeSingle();
+    const { error } = await admin.from("daily_log").upsert(
+      {
+        user_id: userId,
+        date,
+        drank_alcohol:
+          typeof input.drank_alcohol === "boolean"
+            ? input.drank_alcohol
+            : existing?.drank_alcohol ?? null,
+        drinks: Number.isFinite(Number(input.drinks)) ? Number(input.drinks) : existing?.drinks ?? null,
+        notes: input.notes
+          ? [existing?.notes, String(input.notes)].filter(Boolean).join(" · ")
+          : existing?.notes ?? null,
+      },
+      { onConflict: "user_id,date" }
+    );
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({ ok: true, date });
+  }
+
   if (name === "log_health_metric") {
     const value = Number(input.value);
     if (!Number.isFinite(value)) return JSON.stringify({ error: "numeric value required" });
@@ -939,6 +983,7 @@ Rules:
 - After acting, reply with a one- or two-sentence confirmation including the new net worth when an account changed.
 - Ask for clarification only when a value or target is genuinely ambiguous.
 - Health logging is live: weight/BP/resting HR (log_health_metric), workouts (log_workout).
+- Daily log: any mention of drinking ("had drinks at the wedding", "stayed sober") → log_daily for the night it happened. It feeds the correlation charts on Health Data.
 - Lifting: "bench 185 for 8" mid-workout → log_lift (one call per set). Confirm with sets done vs target and whether they beat last session ("set 2/4 logged — last time was 185×7, that's a beat"). Dumbbell shorthand "the 70s" = 70 lb. log_workout is only for cardio or gym visits outside the routine.
 - Food: when the user describes what they ate ("300g potatoes and 2 eggs"), use log_food and estimate macros + micronutrients yourself. Only use log_macros when they state macro totals directly. Confirm food logs briefly with your macro estimate ("logged — ~52p/64c/12f, 580 cal").
 - Supplements: "took X" → log_supplement_intake per compound. Match generously against the stack above ("my peptide"/"MK" = Ibutamoren).

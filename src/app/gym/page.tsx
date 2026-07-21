@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
 import { getShellData } from "@/lib/shell-data";
 import { HU } from "@/lib/palette";
-import { GymDayPicker, ExerciseCard, GymImport } from "@/components/gym-ui";
+import { GymDayPicker, ExerciseCard, GymImport, CompleteDayButton } from "@/components/gym-ui";
 import { SmolovPanel, SmolovStart } from "@/components/smolov-panel";
 import { todayET } from "@/lib/supplements";
 import {
@@ -21,6 +21,16 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Gym — LifeOS" };
 
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const GROUP_ORDER = ["chest", "back", "legs", "shoulders", "biceps", "triceps", "abs"];
+
+// While Smolov runs, accessory work comes from the owner's own split, pared down.
+const SMOLOV_ACCESSORIES: Record<number, { groups?: string[]; names?: string[] }> = {
+  1: { names: ["DB Hammer Curl"] }, // Mon: bench + light curls
+  2: { groups: ["back", "biceps", "abs"] }, // Tue: accessory day
+  3: { names: ["Side/Rear Delt Pec Deck Fly"] }, // Wed: bench + rear delts
+  4: { groups: ["legs", "abs"] }, // Thu: legs, light-moderate
+  5: { names: ["Seated Row"] }, // Fri: bench + light row
+};
 
 function mondayOf(dateISO: string): string {
   const d = new Date(dateISO + "T12:00:00");
@@ -105,6 +115,37 @@ export default async function GymPage() {
     : [];
   const todaySets = setList.filter((s) => s.date === today);
 
+  // Sets still unlogged today across the selected day (drives the day-done button)
+  const dayTargetSets = dayExercises.reduce((s, e) => s + e.target_sets, 0);
+  const dayDoneSets = todaySets.filter((s) => dayExercises.some((e) => e.id === s.exercise_id)).length;
+
+  // Group a day's exercises by muscle for separated sections
+  const groupExercises = (list: GymExercise[]) => {
+    const known = GROUP_ORDER.map((g) => ({
+      group: g,
+      list: list.filter((e) => (e.muscle_group ?? "").toLowerCase() === g),
+    })).filter((x) => x.list.length > 0);
+    const other = list.filter(
+      (e) => !GROUP_ORDER.includes((e.muscle_group ?? "").toLowerCase())
+    );
+    return other.length ? [...known, { group: "other", list: other }] : known;
+  };
+
+  // Smolov accessory list for today, pulled from the split (A/B duplicates collapse by name)
+  const accessorySpec = smolov ? SMOLOV_ACCESSORIES[weekdayOf(today)] : undefined;
+  const accessoryExercises = (() => {
+    if (!accessorySpec) return [];
+    const seen = new Set<string>();
+    return exerciseList.filter((e) => {
+      if (e.day_id === smolov?.day_id) return false;
+      const g = (e.muscle_group ?? "").toLowerCase();
+      const match = accessorySpec.names?.includes(e.name) || accessorySpec.groups?.includes(g);
+      if (!match || seen.has(e.name)) return false;
+      seen.add(e.name);
+      return true;
+    });
+  })();
+
   // Week strip: which split days got done (or are scheduled) Mon–Sun.
   const exerciseDay = new Map(exerciseList.map((e) => [e.id, e.day_id]));
   const weekDays = Array.from({ length: 7 }, (_, i) => {
@@ -147,20 +188,59 @@ export default async function GymPage() {
           </div>
         </div>
 
-        {smolov && smolovNow && (
-          <div className="mt-5">
-            <SmolovPanel
-              state={smolovNow}
-              oneRm={smolov.one_rm}
-              start={smolov.start}
-              exerciseId={smolov.exercise_id}
-              todaySets={smolovTodaySets}
-              sessionsDone={smolovSessionsDone}
-            />
-          </div>
-        )}
+        {smolov && smolovNow ? (
+          <>
+            <div className="mt-5">
+              <SmolovPanel
+                state={smolovNow}
+                oneRm={smolov.one_rm}
+                start={smolov.start}
+                exerciseId={smolov.exercise_id}
+                todaySets={smolovTodaySets}
+                sessionsDone={smolovSessionsDone}
+              />
+            </div>
 
-        {dayList.length === 0 ? (
+            {/* Accessories for today, straight from the split */}
+            {accessoryExercises.length > 0 && (
+              <section className="mt-5">
+                <p className="mb-2 text-sm font-semibold">Today&apos;s accessories</p>
+                {groupExercises(accessoryExercises).map(({ group, list }) => (
+                  <div key={group} className="mb-4">
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider" style={{ color: HU.faint }}>
+                      {group}
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {list.map((ex) => {
+                        const last = lastSessionSets(setList, ex.id, today);
+                        return (
+                          <ExerciseCard
+                            key={ex.id}
+                            exercise={ex}
+                            todaySets={todaySets
+                              .filter((s) => s.exercise_id === ex.id)
+                              .sort((a, b) => a.set_number - b.set_number)}
+                            lastSets={last}
+                            hint={overloadHint(last, ex)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                <p className="text-xs" style={{ color: HU.faint }}>
+                  Accessory rule while on the program: stop 2–3 reps shy of failure. The bench is
+                  the workout.
+                </p>
+              </section>
+            )}
+
+            <p className="mt-5 text-xs" style={{ color: HU.faint }}>
+              🔒 The week is fixed by the program — no day swapping until the cycle ends. Exit
+              Smolov mode to get your split back.
+            </p>
+          </>
+        ) : dayList.length === 0 ? (
           <div className="mt-5">
             <GymImport hasRoutine={false} />
           </div>
@@ -206,12 +286,17 @@ export default async function GymPage() {
 
             {/* ---------- TODAY ---------- */}
             <section className="mt-5">
-              <p className="mb-2 text-sm font-semibold">
-                Today{" "}
-                <span style={{ color: HU.faint }}>
-                  · {selectedDay ? selectedDay.name : "pick a day"}
-                </span>
-              </p>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">
+                  Today{" "}
+                  <span style={{ color: HU.faint }}>
+                    · {selectedDay ? selectedDay.name : "pick a day"}
+                  </span>
+                </p>
+                {selectedDay && dayExercises.length > 0 && (
+                  <CompleteDayButton dayId={selectedDay.id} remaining={dayTargetSets - dayDoneSets} />
+                )}
+              </div>
               <GymDayPicker
                 days={splitDays}
                 selectedId={selectedDay?.id ?? null}
@@ -220,21 +305,33 @@ export default async function GymPage() {
             </section>
 
             {selectedDay && (
-              <section className="mt-4 grid gap-3 sm:grid-cols-2">
-                {dayExercises.map((ex) => {
-                  const last = lastSessionSets(setList, ex.id, today);
-                  return (
-                    <ExerciseCard
-                      key={ex.id}
-                      exercise={ex}
-                      todaySets={todaySets
-                        .filter((s) => s.exercise_id === ex.id)
-                        .sort((a, b) => a.set_number - b.set_number)}
-                      lastSets={last}
-                      hint={overloadHint(last, ex)}
-                    />
-                  );
-                })}
+              <section className="mt-4">
+                {groupExercises(dayExercises).map(({ group, list }) => (
+                  <div key={group} className="mb-4">
+                    <p
+                      className="mb-2 border-b pb-1 text-[11px] font-semibold uppercase tracking-wider"
+                      style={{ color: HU.faint, borderColor: HU.hairline }}
+                    >
+                      {group}
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {list.map((ex) => {
+                        const last = lastSessionSets(setList, ex.id, today);
+                        return (
+                          <ExerciseCard
+                            key={ex.id}
+                            exercise={ex}
+                            todaySets={todaySets
+                              .filter((s) => s.exercise_id === ex.id)
+                              .sort((a, b) => a.set_number - b.set_number)}
+                            lastSets={last}
+                            hint={overloadHint(last, ex)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
                 {dayExercises.length === 0 && (
                   <p className="text-sm" style={{ color: HU.sub }}>
                     No exercises on this day yet — re-import your notes with this day included.
