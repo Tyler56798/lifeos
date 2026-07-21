@@ -39,7 +39,7 @@ export async function getShellData(supabase: Supabase) {
         .not("is_stale_after_days", "is", null),
       supabase.from("compounds").select("*").eq("active", true),
       supabase.from("supplement_intake").select("compound_id").eq("date", today),
-      supabase.from("user_settings").select("key, value").in("key", ["water_bottle_oz", "water_goal_oz"]),
+      supabase.from("user_settings").select("key, value").in("key", ["water_bottle_oz", "water_goal_oz", "smolov"]),
       supabase.from("water_intake").select("amount_oz").eq("date", today),
     ]);
 
@@ -89,5 +89,6 @@ export async function getShellData(supabase: Supabase) {
   return {
     chatMessages: ((chat ?? []).reverse() as { id: string; role: "user" | "assistant"; content: string }[]),
     notifications,
+    smolovActive: (waterSettings ?? []).some((s) => s.key === "smolov"),
   };
 }

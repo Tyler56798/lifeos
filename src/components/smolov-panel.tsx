@@ -152,7 +152,8 @@ export function SmolovPanel({
     router.refresh();
   }
 
-  const plan = smolovPlan(oneRm);
+  const plan = smolovPlan(oneRm, state.bumps);
+  const pct = (r: number) => `${Math.round(r * 100)}%`;
 
   return (
     <section
@@ -187,8 +188,16 @@ export function SmolovPanel({
             </span>
           </p>
           <p className="mt-1 text-xs text-white/60">
-            Rest 3–5 min between sets. Every set at the same weight — grind through it.
+            Rest 3–5 min between sets. Log your ACTUAL reps — next week&apos;s jump is earned from
+            them: 100% of prescribed reps → +10 lb, 90%+ → +5, 75%+ → +2.5, below → repeat.
           </p>
+          {state.week >= 2 && (
+            <p className="mt-1 text-xs font-medium" style={{ color: "#8fdcb8" }}>
+              Week {state.week} is running +{state.bumps.byWeek[state.week - 1]} lb — you hit{" "}
+              {pct(state.bumps.ratios[state.week - 2])} of week {state.week - 1}&apos;s prescribed
+              reps.
+            </p>
+          )}
           {todaySets.length < state.session.sets && (
             <button
               onClick={async () => {
@@ -308,10 +317,12 @@ export function SmolovPanel({
             then test. Typical bench gain is 10–25 lb.
           </p>
           <div>
-            <p className="font-semibold text-white">Loads for your cycle:</p>
+            <p className="font-semibold text-white">Loads for your cycle (weeks 2–3 adjust to your logged reps):</p>
             {plan.map((w) => (
               <p key={w.week} className="text-white/75">
-                Week {w.week}: {w.sessions.map((s) => `${s.sets}×${s.reps}@${s.weight}`).join(" · ")}
+                Week {w.week}
+                {w.week > 1 ? ` (+${w.bump} lb earned so far)` : ""}:{" "}
+                {w.sessions.map((s) => `${s.sets}×${s.reps}@${s.weight}`).join(" · ")}
               </p>
             ))}
           </div>

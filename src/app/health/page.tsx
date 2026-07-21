@@ -269,7 +269,7 @@ export default async function HealthPage() {
   const recentLogs = (dailyLogs ?? []).slice(0, 7);
 
   return (
-    <AppShell active="health" chatMessages={shell.chatMessages} notifications={shell.notifications}>
+    <AppShell active="health" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive}>
       <div className="mx-auto w-full max-w-5xl" style={{ color: HU.ink }}>
         <h1 className="text-4xl font-medium tracking-tight" style={{ color: HU.ink }}>
           Health Data{" "}

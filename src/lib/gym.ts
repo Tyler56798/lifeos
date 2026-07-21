@@ -91,10 +91,47 @@ export const SMOLOV_SESSIONS = [
   { weekday: 6, label: "Saturday", sets: 10, reps: 3, pct: 0.85 },
 ] as const;
 
-export const SMOLOV_WEEK_BUMP_LB = [0, 5, 10]; // added in weeks 2 and 3 (bench)
-
 export function roundToStep(x: number, step: number): number {
   return Math.round(x / step) * step;
+}
+
+// Prescribed reps in a full Smolov week: 6×6 + 7×5 + 8×4 + 10×3 = 133
+export const SMOLOV_WEEK_REPS = SMOLOV_SESSIONS.reduce((s, x) => s + x.sets * x.reps, 0);
+
+export function smolovWeekRange(start: string, week: number): { from: string; to: string } {
+  const d0 = new Date(start + "T12:00:00");
+  d0.setDate(d0.getDate() + (week - 1) * 7);
+  const d1 = new Date(d0);
+  d1.setDate(d1.getDate() + 6);
+  return { from: d0.toISOString().slice(0, 10), to: d1.toISOString().slice(0, 10) };
+}
+
+function weekActualReps(sets: GymSet[], s: SmolovSettings, week: number): number {
+  const { from, to } = smolovWeekRange(s.start, week);
+  return sets
+    .filter((x) => x.exercise_id === s.exercise_id && x.date >= from && x.date <= to)
+    .reduce((sum, x) => sum + x.reps, 0);
+}
+
+// The weekly jump is earned, not fixed: full prescribed reps → +10 lb, most of
+// them → +5, a rough week → +2.5, a bad one → repeat the weights.
+function bumpFromRatio(r: number): number {
+  if (r >= 1) return 10;
+  if (r >= 0.9) return 5;
+  if (r >= 0.75) return 2.5;
+  return 0;
+}
+
+export type SmolovBumps = {
+  byWeek: [number, number, number]; // cumulative lb added in weeks 1..3
+  ratios: [number, number]; // week-1 and week-2 completion vs prescribed
+};
+
+export function smolovBumps(sets: GymSet[], s: SmolovSettings): SmolovBumps {
+  const r1 = weekActualReps(sets, s, 1) / SMOLOV_WEEK_REPS;
+  const r2 = weekActualReps(sets, s, 2) / SMOLOV_WEEK_REPS;
+  const b2 = bumpFromRatio(r1);
+  return { byWeek: [0, b2, b2 + bumpFromRatio(r2)], ratios: [r1, r2] };
 }
 
 export type SmolovState = {
@@ -102,9 +139,10 @@ export type SmolovState = {
   week: number; // 1-based
   session: (typeof SMOLOV_SESSIONS)[number] | null; // today's bench session, if any
   weight: number | null; // prescribed load for today, rounded to 2.5
+  bumps: SmolovBumps;
 };
 
-export function smolovState(settings: SmolovSettings, dateISO: string): SmolovState {
+export function smolovState(settings: SmolovSettings, dateISO: string, sets: GymSet[] = []): SmolovState {
   const dayDiff = Math.floor(
     (new Date(dateISO + "T12:00:00").getTime() - new Date(settings.start + "T12:00:00").getTime()) /
       86400000
@@ -113,19 +151,21 @@ export function smolovState(settings: SmolovSettings, dateISO: string): SmolovSt
   const phase = dayDiff < 0 ? "pending" : week <= 3 ? "running" : week === 4 ? "test" : "done";
   const session =
     phase === "running" ? SMOLOV_SESSIONS.find((s) => s.weekday === weekdayOf(dateISO)) ?? null : null;
+  const bumps = smolovBumps(sets, settings);
   const weight = session
-    ? roundToStep(settings.one_rm * session.pct + SMOLOV_WEEK_BUMP_LB[week - 1], 2.5)
+    ? roundToStep(settings.one_rm * session.pct + bumps.byWeek[week - 1], 2.5)
     : null;
-  return { phase, week: Math.max(1, week), session, weight };
+  return { phase, week: Math.max(1, week), session, weight, bumps };
 }
 
-/** Full 12-session table for the brief: week × session → weight. */
-export function smolovPlan(oneRm: number) {
+/** Full 12-session table: week × session → weight at the earned bumps. */
+export function smolovPlan(oneRm: number, bumps: SmolovBumps) {
   return [1, 2, 3].map((week) => ({
     week,
+    bump: bumps.byWeek[week - 1],
     sessions: SMOLOV_SESSIONS.map((s) => ({
       ...s,
-      weight: roundToStep(oneRm * s.pct + SMOLOV_WEEK_BUMP_LB[week - 1], 2.5),
+      weight: roundToStep(oneRm * s.pct + bumps.byWeek[week - 1], 2.5),
     })),
   }));
 }

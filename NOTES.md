@@ -237,3 +237,18 @@ supplement stack to seed when owner provides.
   was already live (Phase 5). Notification tuning constrained by Hobby's daily
   cron limit (nag engine runs 6pm ET daily until Pro/external trigger).
 - ALL PROJECT_SPEC PHASES (0-6) COMPLETE.
+
+## Smolov v2 + morning brief (2026-07-21)
+
+- /smolov is its own page + "⚡ Smolov" nav tab (appears only while the mode is
+  on). Gym shows a compact banner linking to it.
+- Weekly jumps are EARNED from logged reps vs prescribed (133/week):
+  100% → +10, 90% → +5, 75% → +2.5, below → repeat. Computed live from
+  gym_sets, no extra tables.
+- Readiness < 70 → amber warning banner on Gym + Smolov pages.
+- Morning brief cron (8:15am ET push, after oura-sync): readiness/sleep,
+  today's session (Smolov prescription or split day), yesterday's cal/protein
+  vs target (+400 in Smolov), doses due, water goal, unreviewed txns,
+  commitments due today.
+- PENDING Vercel Pro payment (owner doing it): flip nag-engine back to
+  */30 * * * * in vercel.json and redeploy.

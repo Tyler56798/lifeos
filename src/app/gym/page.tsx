@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
 import { getShellData } from "@/lib/shell-data";
 import { HU } from "@/lib/palette";
 import { GymDayPicker, ExerciseCard, GymImport, CompleteDayButton } from "@/components/gym-ui";
-import { SmolovPanel, SmolovStart } from "@/components/smolov-panel";
+import { SmolovStart } from "@/components/smolov-panel";
 import { todayET } from "@/lib/supplements";
 import {
   lastSessionSets,
@@ -80,14 +81,20 @@ export default async function GymPage() {
       supabase.from("user_settings").select("value").eq("key", "smolov").maybeSingle(),
       getShellData(supabase),
     ]);
+  const { data: ouraToday } = await supabase
+    .from("oura_daily")
+    .select("readiness")
+    .eq("date", today)
+    .maybeSingle();
+  const readiness = ouraToday?.readiness != null ? Number(ouraToday.readiness) : null;
 
   const smolov = (smolovRow?.value ?? null) as SmolovSettings | null;
-  const smolovNow = smolov ? smolovState(smolov, today) : null;
 
   const dayList = (days ?? []) as GymDay[];
   const exerciseList = (exercises ?? []) as GymExercise[];
   const setList = ((sets ?? []) as GymSet[]).map((s) => ({ ...s, weight: Number(s.weight) }));
   const sessionList = sessions ?? [];
+  const smolovNow = smolov ? smolovState(smolov, today, setList) : null;
 
   // The Smolov pseudo-day lives in gym_days for set logging but isn't pickable.
   const splitDays = dayList.filter((d) => d.id !== smolov?.day_id);
@@ -173,7 +180,7 @@ export default async function GymPage() {
   const doneThisWeek = weekDays.filter((w) => w.done).length;
 
   return (
-    <AppShell active="gym" chatMessages={shell.chatMessages} notifications={shell.notifications}>
+    <AppShell active="gym" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive}>
       <div className="mx-auto w-full max-w-5xl" style={{ color: HU.ink }}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -188,18 +195,38 @@ export default async function GymPage() {
           </div>
         </div>
 
+        {readiness != null && readiness < 70 && (
+          <div
+            className="mt-4 rounded-xl border px-4 py-3 text-sm"
+            style={{ borderColor: "#e5b567", background: "#fdf6e8", color: "#7a5b1e" }}
+          >
+            ⚠ Readiness {readiness} this morning — recovery is behind. Keep today light, or make
+            it the rest day and shift the week.
+          </div>
+        )}
+
         {smolov && smolovNow ? (
           <>
-            <div className="mt-5">
-              <SmolovPanel
-                state={smolovNow}
-                oneRm={smolov.one_rm}
-                start={smolov.start}
-                exerciseId={smolov.exercise_id}
-                todaySets={smolovTodaySets}
-                sessionsDone={smolovSessionsDone}
-              />
-            </div>
+            <Link
+              href="/smolov"
+              className="mt-5 block rounded-2xl p-5 text-white transition-opacity hover:opacity-95"
+              style={{ background: "radial-gradient(120% 160% at 85% 110%, #1c3a5e 0%, #14283f 45%, #0c1826 100%)" }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold tracking-wide">
+                  ⚡ SMOLOV JR — INCLINE BENCH{" "}
+                  <span className="font-normal text-white/70">
+                    · week {smolovNow.week}/3 · {smolovSessionsDone}/12 sessions
+                  </span>
+                </p>
+                <span className="text-xs font-semibold text-white/80">Open Smolov tab →</span>
+              </div>
+              <p className="mt-1 text-sm text-white/85">
+                {smolovNow.session && smolovNow.weight != null
+                  ? `Today: ${smolovNow.session.sets} × ${smolovNow.session.reps} @ ${smolovNow.weight} lb — ${smolovTodaySets.length}/${smolovNow.session.sets} sets logged`
+                  : "No bench today — accessories below."}
+              </p>
+            </Link>
 
             {/* Accessories for today, straight from the split */}
             {accessoryExercises.length > 0 && (

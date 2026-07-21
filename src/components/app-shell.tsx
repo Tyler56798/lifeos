@@ -20,11 +20,13 @@ export function AppShell({
   active,
   chatMessages,
   notifications = [],
+  smolovActive = false,
   children,
 }: {
-  active: "home" | "health" | "food" | "gym" | "finance" | "transactions";
+  active: "home" | "health" | "food" | "gym" | "smolov" | "finance" | "transactions";
   chatMessages: ChatMessage[];
   notifications?: string[];
+  smolovActive?: boolean;
   children: React.ReactNode;
 }) {
   const router = useRouter();
@@ -68,6 +70,7 @@ export function AppShell({
           {navItem("/health", "Health Data", active === "health", true)}
           {navItem("/food", "Food & Supplements", active === "food", true)}
           {navItem("/gym", "Gym", active === "gym", true)}
+          {smolovActive && navItem("/smolov", "⚡ Smolov", active === "smolov", true)}
         </div>
         <div className="mt-1">
           <p className="flex items-center gap-2 px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}><IconFinance size={16} /> Finance</p>
@@ -88,6 +91,7 @@ export function AppShell({
             <Link href="/health">Health</Link>
             <Link href="/food">Food</Link>
             <Link href="/gym">Gym</Link>
+            {smolovActive && <Link href="/smolov">⚡</Link>}
             <Link href="/finance">Finance</Link>
             <Link href="/transactions">Txns</Link>
           </nav>
