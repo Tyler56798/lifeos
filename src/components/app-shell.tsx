@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ChatPanel } from "@/components/chat-panel";
 import { IconChat, IconBell, IconHome, IconPulse, IconFinance, LogoMark } from "@/components/icons";
-import { PrivacyToggle } from "@/components/privacy-toggle";
 import { PushToggle } from "@/components/push-toggle";
 
 const INK = "#17181a";
@@ -32,6 +31,14 @@ export function AppShell({
   const router = useRouter();
   const [chatOpen, setChatOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  // Mobile nav: Health / Finance toggle a row of subcategory pills below the bar
+  const [mobileSection, setMobileSection] = useState<"health" | "finance" | null>(
+    ["health", "food", "gym", "smolov"].includes(active)
+      ? "health"
+      : ["finance", "transactions"].includes(active)
+        ? "finance"
+        : null
+  );
 
   async function signOut() {
     const supabase = createClient();
@@ -82,21 +89,36 @@ export function AppShell({
       {/* -------- Main column -------- */}
       <div className="min-w-0 flex-1">
         <header
-          className="sticky top-0 z-20 flex items-center justify-end gap-3 bg-white px-6 py-3"
+          className="sticky top-0 z-20 bg-white"
           style={{ borderBottom: `1px solid ${HAIRLINE}` }}
         >
-          {/* mobile nav */}
-          <nav className="mr-auto flex gap-3 text-xs sm:hidden" style={{ color: SUB }}>
-            <Link href="/">Home</Link>
-            <Link href="/health">Health</Link>
-            <Link href="/food">Food</Link>
-            <Link href="/gym">Gym</Link>
-            {smolovActive && <Link href="/smolov">⚡</Link>}
-            <Link href="/finance">Finance</Link>
-            <Link href="/transactions">Txns</Link>
+        <div className="flex items-center justify-end gap-2 px-4 py-3 sm:gap-3 sm:px-6">
+          {/* mobile nav: Home mark + two section toggles */}
+          <nav className="mr-auto flex items-center gap-2 sm:hidden">
+            <Link href="/" className="mr-1 flex items-center" aria-label="Home">
+              <LogoMark size={20} className="text-[#ee5f33]" />
+            </Link>
+            {(
+              [
+                { key: "health" as const, label: "Health" },
+                { key: "finance" as const, label: "Finance" },
+              ]
+            ).map((s) => (
+              <button
+                key={s.key}
+                onClick={() => setMobileSection(mobileSection === s.key ? null : s.key)}
+                className="rounded-lg px-2.5 py-1.5 text-[13px] font-medium"
+                style={
+                  mobileSection === s.key
+                    ? { background: INK, color: "#fff" }
+                    : { color: INK, border: `1px solid ${HAIRLINE}` }
+                }
+              >
+                {s.label}
+              </button>
+            ))}
           </nav>
 
-          <PrivacyToggle />
           <button
             onClick={() => {
               setChatOpen(!chatOpen);
@@ -153,11 +175,43 @@ export function AppShell({
           </div>
           <button
             onClick={signOut}
-            className="text-[13px] font-medium hover:opacity-70"
+            className="shrink-0 whitespace-nowrap text-[13px] font-medium hover:opacity-70"
             style={{ color: INK }}
           >
             Log out
           </button>
+        </div>
+
+        {/* mobile subcategory row */}
+        {mobileSection && (
+          <nav className="flex gap-2 overflow-x-auto px-4 pb-2.5 sm:hidden">
+            {(mobileSection === "health"
+              ? [
+                  { href: "/health", label: "Health Data", key: "health" },
+                  { href: "/food", label: "Food & Supps", key: "food" },
+                  { href: "/gym", label: "Gym", key: "gym" },
+                  ...(smolovActive ? [{ href: "/smolov", label: "⚡ Smolov", key: "smolov" }] : []),
+                ]
+              : [
+                  { href: "/finance", label: "Overview", key: "finance" },
+                  { href: "/transactions", label: "Transactions", key: "transactions" },
+                ]
+            ).map((item) => (
+              <Link
+                key={item.key}
+                href={item.href}
+                className="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium"
+                style={
+                  active === item.key
+                    ? { background: INK, color: "#fff" }
+                    : { border: `1px solid ${HAIRLINE}`, color: SUB }
+                }
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        )}
         </header>
 
         <main className="px-6 pb-24 pt-6 sm:px-10">{children}</main>

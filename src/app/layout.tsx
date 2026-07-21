@@ -29,6 +29,11 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#ffffff",
+  width: "device-width",
+  initialScale: 1,
+  // App, not a document: pinch-zoom off so the layout stays fixed
+  maximumScale: 1,
+  userScalable: false,
 };
 
 export default function RootLayout({

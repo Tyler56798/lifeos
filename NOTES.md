@@ -263,3 +263,21 @@ supplement stack to seed when owner provides.
 - macro_targets user_setting overrides the Food-bar targets; chat tool
   set_macro_targets does partial updates ('bump protein to 180'), reset=true
   restores defaults. Smolov +400 kcal stacks on top of overrides.
+
+## Mobile pass + nightly brief (2026-07-21)
+
+- Privacy mode: -webkit-text-security dots (blur fallback), toggle moved off
+  the top bar to sit beside the Finance header; income "% of $10k" masked;
+  budgets and IOU sections intentionally unmasked.
+- Home page: inline chat removed — chat lives only behind the bubble icon.
+- Mobile: pinch-zoom locked (viewport maximumScale 1), overscroll bounce
+  killed, scrollbar hidden < 640px. Header = logo + Health/Finance toggles
+  with a subcategory pill row; desktop sidebar unchanged.
+- accounts.display_name (Plaid sync never overwrites) + accounts.hidden;
+  Amex dedupe, Vanguard numbers stripped, UTMA custodial hidden.
+- Nightly brief cron 9:30pm ET: day close (food vs target, unconfirmed doses,
+  water, missed Smolov session) + tomorrow's session.
+- Oura gap root cause: cron dead during the blocked-deploy window; manual
+  sync recovered Jul 21. Jul 18-20 don't exist in Oura's cloud (ring never
+  synced) — will backfill when the ring uploads. Hero "as of" now shows the
+  data's date, not today's. HRV/RHR rows note higher/lower-is-better.

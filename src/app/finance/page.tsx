@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { getShellData } from "@/lib/shell-data";
 import { PlaidLinkButton, SyncButton } from "@/components/plaid-link-button";
 import { ReceivableNotice } from "@/components/receivable-notice";
+import { PrivacyToggle } from "@/components/privacy-toggle";
 import { NetWorthChart, MonthlyBars } from "@/components/charts";
 import { netWorthTotals, isStale, usd, type Account } from "@/lib/finance";
 
@@ -37,7 +38,7 @@ export default async function FinancePage() {
   ] = await Promise.all([
     supabase
       .from("accounts")
-      .select("id, name, type, source, current_value, metadata, is_stale_after_days, last_updated")
+      .select("id, name, display_name, hidden, type, source, current_value, metadata, is_stale_after_days, last_updated")
       .order("type")
       .order("current_value", { ascending: false }),
     supabase
@@ -257,8 +258,8 @@ export default async function FinancePage() {
 
   const accountList = (accounts ?? []) as Account[];
   const totals = netWorthTotals(accountList);
-  const assets = accountList.filter((a) => a.type === "asset");
-  const liabilities = accountList.filter((a) => a.type === "liability");
+  const assets = accountList.filter((a) => a.type === "asset" && !a.hidden);
+  const liabilities = accountList.filter((a) => a.type === "liability" && !a.hidden);
   const chatMessages = (chat ?? []).reverse() as {
     id: string;
     role: "user" | "assistant";
@@ -270,13 +271,16 @@ export default async function FinancePage() {
   return (
     <AppShell active="finance" chatMessages={chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive}>
       <div className="mx-auto w-full max-w-5xl">
-        <h1 className="text-4xl font-medium tracking-tight" style={{ color: INK }}>
+        <h1 className="flex items-center gap-2 text-4xl font-medium tracking-tight" style={{ color: INK }}>
           Finance{" "}
           <span
             className="inline-block -translate-y-1 rounded-full border px-2 text-xl"
             style={{ borderColor: ACCENT, color: ACCENT }}
           >
             +
+          </span>
+          <span className="ml-1 -translate-y-0.5">
+            <PrivacyToggle />
           </span>
         </h1>
         <p className="mt-2 text-xs font-semibold" style={{ color: INK }}>
@@ -331,7 +335,7 @@ export default async function FinancePage() {
                     }}
                   />
                 </div>
-                <p className="mt-1 text-xs text-white/60">
+                <p className="priv mt-1 text-xs text-white/60">
                   {Math.min(100, Math.round((incomeMTD / 10000) * 100))}% of $10,000
                 </p>
               </div>
@@ -413,7 +417,7 @@ export default async function FinancePage() {
                       {r.name}
                     </p>
                     <span
-                      className="text-lg font-semibold tabular-nums priv"
+                      className="text-lg font-semibold tabular-nums"
                       style={{ color: r.direction === "out" ? "#c14444" : INK }}
                     >
                       {r.direction === "out" && r.value > 0 ? "−" : ""}
@@ -442,7 +446,7 @@ export default async function FinancePage() {
                           <span className="truncate" style={{ color: INK }}>
                             {t.merchant ?? t.name ?? "Unknown"}
                           </span>
-                          <span className="ml-auto shrink-0 tabular-nums priv" style={{ color: "#3c4043" }}>
+                          <span className="ml-auto shrink-0 tabular-nums" style={{ color: "#3c4043" }}>
                             {usd.format(t.owed)}
                           </span>
                         </li>
@@ -512,7 +516,7 @@ export default async function FinancePage() {
                     return (
                       <div key={b.category} className="flex items-baseline justify-between text-sm">
                         <span style={{ color: INK }}>{b.category}</span>
-                        <span className="priv" style={{ color: SUB }}>
+                        <span style={{ color: SUB }}>
                           {usd.format(limit ?? 0)}/mo{" "}
                           <span
                             className="rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide"
@@ -529,7 +533,7 @@ export default async function FinancePage() {
                     return (
                       <div key={b.category} className="flex items-baseline justify-between text-sm">
                         <span style={{ color: INK }}>{b.category}</span>
-                        <span className="priv" style={{ color: spent > 0 ? "#3c4043" : "#b9bec3" }}>{usd.format(spent)}</span>
+                        <span style={{ color: spent > 0 ? "#3c4043" : "#b9bec3" }}>{usd.format(spent)}</span>
                       </div>
                     );
                   }
@@ -539,7 +543,7 @@ export default async function FinancePage() {
                     <div key={b.category}>
                       <div className="mb-1 flex items-baseline justify-between text-sm">
                         <span style={{ color: INK }}>{b.category}</span>
-                        <span className="priv" style={{ color: over ? "#d64848" : SUB }}>
+                        <span style={{ color: over ? "#d64848" : SUB }}>
                           {usd.format(spent)} / {usd.format(limit)}
                           {over && " — over"}
                         </span>
@@ -568,7 +572,7 @@ export default async function FinancePage() {
                       review →
                     </Link>
                   </span>
-                  <span className="priv" style={{ color: SUB }}>{usd.format(uncategorizedSpend)}</span>
+                  <span style={{ color: SUB }}>{usd.format(uncategorizedSpend)}</span>
                 </div>
               )}
               <div
@@ -576,7 +580,7 @@ export default async function FinancePage() {
                 style={{ borderTop: `1px solid ${HAIRLINE}`, color: INK }}
               >
                 <span>Total spent this month</span>
-                <span className="tabular-nums priv">
+                <span className="tabular-nums">
                   {usd.format(expensesMTD)}
                   {uncategorizedSpend > 0 && (
                     <span className="text-xs font-normal" style={{ color: SUB }}>
@@ -625,10 +629,11 @@ function FinCategory({
 }
 
 function AccountRow({ a, indent }: { a: Account; indent?: boolean }) {
+  const label = a.display_name ?? a.name;
   return (
     <li className={`flex items-baseline gap-2 text-sm ${indent ? "pl-4" : ""}`}>
-      <span className="truncate" style={{ color: indent ? SUB : INK }}>
-        {indent ? a.name.replace(/^Flipping:\s*/, "") : a.name}
+      <span className="min-w-0 flex-1 truncate" style={{ color: indent ? SUB : INK }}>
+        {indent ? label.replace(/^Flipping:\s*/, "") : label}
       </span>
       {isStale(a) && (
         <span

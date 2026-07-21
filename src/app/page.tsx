@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
 import { getShellData } from "@/lib/shell-data";
-import { ChatPanel } from "@/components/chat-panel";
 import { netWorthTotals, usd } from "@/lib/finance";
 
 export const dynamic = "force-dynamic";
@@ -100,10 +99,6 @@ export default async function HomePage() {
               Health Data →
             </p>
           </Link>
-        </div>
-
-        <div className="mt-4">
-          <ChatPanel initialMessages={shell.chatMessages} />
         </div>
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">

@@ -219,7 +219,15 @@ export default async function HealthPage() {
     return { pts, w, h, labels: scoreSeries.map((s) => s.date) };
   })();
 
-  const asOf = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  // Label the composite with the date of the data, not today — they can differ
+  // when a sync falls behind.
+  const asOf = lastOura
+    ? new Date(String(lastOura.date) + "T12:00:00").toLocaleDateString("en-US", {
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      })
+    : "—";
 
   // ---------- DEXA ----------
   const dexaList = (dexas ?? []).filter((d) => d.date && d.body_fat_pct != null);
@@ -506,8 +514,8 @@ export default async function HealthPage() {
                 [
                   { key: "readiness", name: "Readiness", unit: "", range: { min: 40, max: 100 }, text: "70 – 100" },
                   { key: "sleep_score", name: "Sleep Score", unit: "", range: { min: 40, max: 100 }, text: "70 – 100" },
-                  { key: "hrv", name: "HRV", unit: "ms", range: null, text: "your baseline" },
-                  { key: "resting_hr", name: "Resting HR (sleep)", unit: "bpm", range: { min: 40, max: 80 }, text: "40 – 80 bpm" },
+                  { key: "hrv", name: "HRV", unit: "ms", range: null, text: "higher = better · vs your baseline" },
+                  { key: "resting_hr", name: "Resting HR (sleep)", unit: "bpm", range: { min: 40, max: 80 }, text: "lower = better · 40 – 80 bpm" },
                   { key: "total_sleep_hours", name: "Total Sleep", unit: "h", range: { min: 6, max: 9 }, text: "7 – 9 h" },
                 ] as const
               ).map((cfg) => {
@@ -540,6 +548,13 @@ export default async function HealthPage() {
                       unit={cfg.unit || null}
                       lastUpdated={fmtLong(latest.date)}
                       rangeText={cfg.text}
+                      description={
+                        cfg.key === "hrv"
+                          ? "Higher is better — it means deeper parasympathetic recovery. Chase your own baseline trend, not other people's numbers."
+                          : cfg.key === "resting_hr"
+                            ? "Lower is better — a falling trend reflects improving cardiovascular fitness and recovery."
+                            : undefined
+                      }
                       trend={vals.length >= 2 ? <LightTrend data={ouraTrend(cfg.key)} label={cfg.name} unit={cfg.unit} /> : null}
                     />
                   </MetricRow>

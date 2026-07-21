@@ -23,8 +23,33 @@ html {
   font-size: 17px;
 }
 
-/* Demo privacy mode — blurs elements marked .priv (money values) */
+/* Demo privacy mode — masks the characters of elements marked .priv (money
+   values) as dots, keeping layout and charts intact. Budgets and IOUs are
+   deliberately not marked. */
 :root[data-privacy="on"] .priv {
-  filter: blur(7px);
+  -webkit-text-security: disc;
   user-select: none;
+}
+@supports not (-webkit-text-security: disc) {
+  :root[data-privacy="on"] .priv {
+    filter: blur(7px);
+    user-select: none;
+  }
+}
+
+/* Mobile: no rubber-band white gap above the header, no visible scrollbar */
+html,
+body {
+  overscroll-behavior-y: none;
+  background: var(--background);
+}
+@media (max-width: 639px) {
+  html {
+    scrollbar-width: none;
+  }
+  ::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
 }

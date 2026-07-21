@@ -1,6 +1,8 @@
 export type Account = {
   id: string;
   name: string;
+  display_name?: string | null; // owner-facing rename; Plaid sync never touches it
+  hidden?: boolean; // dropped from the account lists (still counted in totals)
   type: "asset" | "liability";
   source: "manual" | "formula" | "plaid" | "kbb";
   current_value: number;

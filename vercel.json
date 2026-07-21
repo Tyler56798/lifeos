@@ -3,6 +3,7 @@
     { "path": "/api/cron/plaid-sync", "schedule": "50 */6 * * *" },
     { "path": "/api/cron/oura-sync", "schedule": "0 12 * * *" },
     { "path": "/api/cron/morning-brief", "schedule": "15 12 * * *" },
+    { "path": "/api/cron/nightly-brief", "schedule": "30 1 * * *" },
     { "path": "/api/cron/daily-snapshot", "schedule": "10 4 * * *" },
     { "path": "/api/cron/loan-payment", "schedule": "0 14 6 * *" },
     { "path": "/api/cron/nag-engine", "schedule": "*/30 * * * *" },
