@@ -98,14 +98,27 @@ const tools: Anthropic.Tool[] = [
   {
     name: "log_health_metric",
     description:
-      "Log a body metric: weight (lb), blood pressure (log systolic and diastolic as two calls " +
-      "or use log twice), resting heart rate, etc. 'Weighed 178 this morning' → type=weight, value=178, unit=lb.",
+      "Log a body metric: weight (lb), blood pressure, resting heart rate, etc. 'Weighed 178 " +
+      "this morning' → type=weight, value=178, unit=lb. Blood pressure is per arm: '122 over 67 " +
+      "on my left arm' → two calls, blood_pressure_sys_left=122 and blood_pressure_dia_left=67. " +
+      "If no arm is stated, use the un-suffixed types.",
     input_schema: {
       type: "object",
       properties: {
         type: {
           type: "string",
-          enum: ["weight", "blood_pressure_sys", "blood_pressure_dia", "resting_hr", "body_temp", "other"],
+          enum: [
+            "weight",
+            "blood_pressure_sys",
+            "blood_pressure_dia",
+            "blood_pressure_sys_left",
+            "blood_pressure_dia_left",
+            "blood_pressure_sys_right",
+            "blood_pressure_dia_right",
+            "resting_hr",
+            "body_temp",
+            "other",
+          ],
         },
         value: { type: "number" },
         unit: { type: "string", description: "lb, mmHg, bpm, F, etc." },

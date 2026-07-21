@@ -16,6 +16,7 @@ import {
   type RowStatus,
 } from "@/components/health-ui";
 import { LightTrend } from "@/components/light-trend";
+import { BpTrend, type BpPoint } from "@/components/bp-trend";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Health Data — LifeOS" };
@@ -68,6 +69,7 @@ export default async function HealthPage() {
   const [
     { data: weights },
     { data: latestMetrics },
+    { data: bpRows },
     { data: oura },
     { data: ouraToken },
     { data: dexas },
@@ -76,6 +78,12 @@ export default async function HealthPage() {
   ] = await Promise.all([
     supabase.from("health_metrics").select("date, value").eq("type", "weight").order("date").limit(730),
     supabase.from("health_metrics").select("type, value, unit, date").order("date", { ascending: false }).limit(40),
+    supabase
+      .from("health_metrics")
+      .select("type, value, date")
+      .like("type", "blood_pressure%")
+      .order("date")
+      .limit(1000),
     supabase.from("oura_daily").select("date, readiness, sleep_score, hrv, resting_hr, total_sleep_hours").order("date").limit(4000),
     supabase.from("oura_tokens").select("user_id").maybeSingle(),
     supabase.from("dexa_scans").select("id, date, body_fat_pct, lean_mass_lb, fat_mass_lb, note").order("date"),
@@ -93,9 +101,33 @@ export default async function HealthPage() {
   const weightDelta = latestWeight && weight30 ? latestWeight.value - weight30.value : null;
 
   const latestOf = (type: string) => latestMetrics?.find((m) => m.type === type);
-  const bpSys = latestOf("blood_pressure_sys");
-  const bpDia = latestOf("blood_pressure_dia");
   const manualRhr = latestOf("resting_hr");
+
+  // ---------- Blood pressure (per arm, one chart) ----------
+  // Legacy un-armed rows count for both arms so old data still trends.
+  const bpByDate = new Map<string, BpPoint>();
+  for (const r of bpRows ?? []) {
+    const d = String(r.date);
+    const p = bpByDate.get(d) ?? { date: fmtDay(d) };
+    const v = Number(r.value);
+    if (r.type === "blood_pressure_sys_left") p.sysLeft = v;
+    else if (r.type === "blood_pressure_dia_left") p.diaLeft = v;
+    else if (r.type === "blood_pressure_sys_right") p.sysRight = v;
+    else if (r.type === "blood_pressure_dia_right") p.diaRight = v;
+    else if (r.type === "blood_pressure_sys") { p.sysLeft ??= v; p.sysRight ??= v; }
+    else if (r.type === "blood_pressure_dia") { p.diaLeft ??= v; p.diaRight ??= v; }
+    bpByDate.set(d, p);
+  }
+  const bpSeries = [...bpByDate.values()];
+  const bpLatest = bpSeries[bpSeries.length - 1] ?? null;
+  const bpLatestDate = [...bpByDate.keys()].pop() ?? null;
+  // Reading of record = the higher arm (standard clinical practice)
+  const bpSysMax = bpLatest ? Math.max(bpLatest.sysLeft ?? 0, bpLatest.sysRight ?? 0) || null : null;
+  const bpDiaMax = bpLatest ? Math.max(bpLatest.diaLeft ?? 0, bpLatest.diaRight ?? 0) || null : null;
+  const bpStatus: RowStatus =
+    bpSysMax != null && bpDiaMax != null && bpSysMax <= 120 && bpDiaMax <= 80 ? "optimal" : "out";
+  const fmtArm = (s?: number | null, d?: number | null) =>
+    s != null && d != null ? `${s}/${d}` : null;
 
   // ---------- Oura ----------
   const ouraRows = oura ?? [];
@@ -364,22 +396,29 @@ export default async function HealthPage() {
               />
             </MetricRow>
           )}
-          {bpSys && bpDia && (
+          {bpLatest && bpSysMax != null && (
             <MetricRow
               name="Blood Pressure"
-              value={`${Number(bpSys.value)}/${Number(bpDia.value)}`}
+              value={[
+                fmtArm(bpLatest.sysLeft, bpLatest.diaLeft) && `L ${fmtArm(bpLatest.sysLeft, bpLatest.diaLeft)}`,
+                fmtArm(bpLatest.sysRight, bpLatest.diaRight) && `R ${fmtArm(bpLatest.sysRight, bpLatest.diaRight)}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               unit="mmHg"
-              status={Number(bpSys.value) <= 120 && Number(bpDia.value) <= 80 ? "optimal" : "out"}
-              range={{ min: 90, max: 120, value: Number(bpSys.value) }}
+              status={bpStatus}
+              range={{ min: 90, max: 120, value: bpSysMax }}
               rangeText="90 – 120 mmHg"
             >
               <ExpandDetail
-                status={Number(bpSys.value) <= 120 && Number(bpDia.value) <= 80 ? "optimal" : "out"}
-                statusLabel={Number(bpSys.value) <= 120 && Number(bpDia.value) <= 80 ? "Optimal" : "Elevated"}
-                value={`${Number(bpSys.value)}/${Number(bpDia.value)}`}
-                unit="mmHg"
-                lastUpdated={fmtLong(String(bpSys.date))}
+                status={bpStatus}
+                statusLabel={bpStatus === "optimal" ? "Optimal" : "Elevated"}
+                value={`${bpSysMax}/${bpDiaMax}`}
+                unit="mmHg (higher arm)"
+                lastUpdated={bpLatestDate ? fmtLong(bpLatestDate) : null}
+                description="Both arms tracked — solid lines are systolic, dashed are diastolic; blue = left arm, coral = right. A persistent 10+ mmHg gap between arms is worth mentioning to a doctor."
                 rangeText="≤ 120 / ≤ 80 mmHg"
+                trend={<BpTrend data={bpSeries} />}
               />
             </MetricRow>
           )}

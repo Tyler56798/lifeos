@@ -7,6 +7,7 @@ import { TakeButton } from "@/components/take-button";
 import { WaterButton } from "@/components/water-button";
 import { cycleStatus, dueOn, todayET, type Compound as CompoundT } from "@/lib/supplements";
 import { etHour } from "@/lib/water";
+import { smolovState, type SmolovSettings } from "@/lib/gym";
 import {
   MICRO_TARGETS,
   macroTargets,
@@ -62,7 +63,8 @@ function NutrientBar({
   paceFrac?: number; // 0–1 position of the "should be here by now" tick
 }) {
   const frac = target > 0 ? value / target : 0;
-  const pct = Math.min(1, frac) * 100;
+  // Anything logged shows at least a sliver — a 3% fill reads as "blank" otherwise
+  const pct = value > 0 ? Math.max(Math.min(1, frac) * 100, 2.5) : 0;
   const met = kind === "limit" ? frac <= 1 : frac >= 1;
   const fill =
     kind === "limit" ? (frac > 1 ? HU.out : HU.optimal) : frac >= 1 ? HU.optimal : HU.accent;
@@ -135,17 +137,24 @@ export default async function FoodPage() {
       .limit(1),
     supabase.from("compounds").select("*").eq("active", true).order("kind").order("name"),
     supabase.from("supplement_intake").select("compound_id").eq("date", today),
-    supabase.from("user_settings").select("key, value").in("key", ["water_bottle_oz", "water_goal_oz"]),
+    supabase.from("user_settings").select("key, value").in("key", ["water_bottle_oz", "water_goal_oz", "smolov"]),
     supabase.from("water_intake").select("amount_oz").eq("date", today),
     getShellData(supabase),
   ]);
+
+  // Smolov mode runs a bigger surplus: +400 kcal on the daily target.
+  const smolovSettings = (waterSettings?.find((s) => s.key === "smolov")?.value ?? null) as SmolovSettings | null;
+  const smolovRunning = smolovSettings ? smolovState(smolovSettings, today).phase === "running" : false;
 
   const logs = (weekLogs ?? []) as FoodLog[];
   const todayLogs = logs.filter((l) => l.date === today);
   const microsToday = sumMicros(todayLogs);
   const microsWeek = sumMicros(logs);
 
-  const macroT = macroTargets(lastWeight?.[0] ? Number(lastWeight[0].value) : null);
+  const baseT = macroTargets(lastWeight?.[0] ? Number(lastWeight[0].value) : null);
+  const macroT = smolovRunning
+    ? { ...baseT, calories: { ...baseT.calories, target: baseT.calories.target + 400 } }
+    : baseT;
   const sumMacro = (rows: typeof weekMacros, key: "protein_g" | "carbs_g" | "fat_g" | "calories") =>
     (rows ?? []).reduce((s, r) => s + Number(r[key] ?? 0), 0);
   const todayMacroRow = (weekMacros ?? []).filter((m) => m.date === today);
@@ -188,6 +197,9 @@ export default async function FoodPage() {
         <p className="mt-2 text-xs font-semibold">
           Supplements, water, and every macro + micronutrient vs. optimal daily targets — updated
           the moment you log
+          {smolovRunning && (
+            <span style={{ color: "#2d7f9d" }}> · ⚡ Smolov surplus active: +400 kcal target</span>
+          )}
         </p>
 
         {/* ---------- SUPPLEMENTS & COMPOUNDS ---------- */}
