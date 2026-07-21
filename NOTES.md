@@ -194,3 +194,16 @@ supplement stack to seed when owner provides.
 ## Incident log
 
 - 2026-07-19: create-next-app's generated `CLAUDE.md` briefly overwrote the project `CLAUDE.md` during scaffolding; restored from the original content, with an added `@AGENTS.md` import (Next.js 16 guidance bundled by create-next-app).
+
+## Page layout decisions (2026-07-21)
+
+- **Food & Supplements is one page** (`/food`): supplement stack, water tracker,
+  and the always-live daily + weekly macro/micro bars. The old Supplements nav
+  anchor into /health is gone; Health Data is measurements only (vitals, Oura,
+  blood markers, DEXA, workouts).
+- **Nutrition reports removed** per owner: no generate button, no Sunday cron
+  (`weekly-nutrition`), no weekly_reports UI. The bars ARE the nutrition view.
+  The `weekly_reports` table is left in the DB (harmless, holds old rows).
+- **Un-review** (`/api/transactions/unreview`) only flips `reviewed=false`;
+  category, splits, and ledger effects stay until the re-review changes them —
+  so un-review + re-confirm is a no-op on balances.
