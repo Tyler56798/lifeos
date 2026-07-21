@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   const admin = createAdminClient();
   const { data: tx } = await admin
     .from("transactions")
-    .select("id, plaid_transaction_id, amount, merchant, name, date")
+    .select("id, plaid_transaction_id, amount, merchant, name, date, my_share")
     .eq("user_id", user.id)
     .eq("id", id)
     .single();
@@ -59,9 +59,15 @@ export async function POST(request: Request) {
   if (recv) {
     const meta = (recv.metadata ?? {}) as { applied?: string[] } & Record<string, unknown>;
     const applied = new Set(meta.applied ?? []);
-    if (!applied.has(tx.plaid_transaction_id)) {
+    // Re-splitting (or splitting a charge already fronted in full) adjusts by
+    // the difference between the new friends' portion and what was applied.
+    const oldPortion = applied.has(tx.plaid_transaction_id)
+      ? amount - Number(tx.my_share ?? 0)
+      : 0;
+    const delta = Number((friendsPortion - oldPortion).toFixed(2));
+    if (delta !== 0) {
       applied.add(tx.plaid_transaction_id);
-      const newValue = Number(recv.current_value) + friendsPortion;
+      const newValue = Math.max(0, Number(recv.current_value) + delta);
       await admin
         .from("accounts")
         .update({
@@ -87,6 +93,7 @@ type TxRow = {
   merchant: string | null;
   name: string | null;
   date: string;
+  my_share: number | null;
 };
 
 // Inflow split: my_share stays sign-consistent (negative = money in). The
@@ -140,9 +147,14 @@ async function splitIncome(
   if (payable) {
     const meta = (payable.metadata ?? {}) as { applied?: string[] } & Record<string, unknown>;
     const applied = new Set(meta.applied ?? []);
-    if (!applied.has(tx.plaid_transaction_id)) {
+    // Re-splitting adjusts by the delta vs. the portion already applied.
+    const oldPortion = applied.has(tx.plaid_transaction_id)
+      ? Math.abs(amount) - Math.abs(Number(tx.my_share ?? 0))
+      : 0;
+    const delta = Number((owedPortion - oldPortion).toFixed(2));
+    if (delta !== 0) {
       applied.add(tx.plaid_transaction_id);
-      const newValue = Number(payable.current_value) + owedPortion;
+      const newValue = Math.max(0, Number(payable.current_value) + delta);
       await admin
         .from("accounts")
         .update({

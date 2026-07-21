@@ -147,6 +147,9 @@ export async function POST(request: Request) {
     if (category === cfg.chargeCategory && amt > 0 && !applied.has(txKey)) {
       applied.add(txKey);
       newValue = Number(recv.current_value) + amt;
+    } else if (category === cfg.chargeCategory && amt > 0 && before?.my_share != null) {
+      // Unsplit of a fronted charge: my old share goes back onto the tab.
+      newValue = Number(recv.current_value) + Number(before.my_share);
     } else if (category !== cfg.chargeCategory && applied.has(txKey)) {
       // Subtract what was actually owed: full amount, or the friends' portion
       // if this transaction had been split (amount − old my_share).

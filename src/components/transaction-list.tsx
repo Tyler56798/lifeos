@@ -15,6 +15,7 @@ type Tx = {
   pending: boolean;
   refund_status: "pending" | "refunded" | null;
   account_name: string | null;
+  my_share?: number | null;
 };
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -44,6 +45,7 @@ export function TransactionList({
   const [rows, setRows] = useState(transactions);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [splitWays, setSplitWays] = useState<number | null>(null);
+  const [rowSplitId, setRowSplitId] = useState<string | null>(null);
   const [soldPrompt, setSoldPrompt] = useState(false);
   const [soldItems, setSoldItems] = useState(flippingAccounts);
 
@@ -81,7 +83,10 @@ export function TransactionList({
           setSoldPrompt(true);
         }
         setRows((r) =>
-          r.map((t) => (t.id === id ? { ...t, budget_category: category, reviewed: true } : t))
+          // A plain (re)categorization dissolves any prior split server-side
+          r.map((t) =>
+            t.id === id ? { ...t, budget_category: category, reviewed: true, my_share: null } : t
+          )
         );
         setSplitWays(null);
         router.refresh();
@@ -180,6 +185,54 @@ export function TransactionList({
             ↩ Refund
           </button>
         )}
+        {t.my_share != null ? (
+          <span className="flex items-center gap-1.5">
+            <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-sky-700 priv">
+              split · yours {usd.format(Math.abs(t.my_share))}
+            </span>
+            <button
+              onClick={() => save(t.id, t.budget_category)}
+              disabled={savingId === t.id}
+              title="Dissolve the split — the full amount counts again and the IOU is backed out"
+              className="rounded-md border border-[#d9d9d9] px-2 py-1 text-xs text-[#565b60] hover:border-[#9aa0a6] hover:text-[#17181a] disabled:opacity-40"
+            >
+              Unsplit
+            </button>
+          </span>
+        ) : rowSplitId === t.id ? (
+          <span className="flex items-center gap-1">
+            <span className="text-xs text-[#6b7075]">ways:</span>
+            {[2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                onClick={() => saveSplit(t.id, n, t.budget_category)}
+                disabled={savingId === t.id}
+                className="rounded-md border border-[#d9d9d9] px-2 py-1 text-xs text-[#3c4043] hover:border-[#9aa0a6] disabled:opacity-40"
+              >
+                {n}
+              </button>
+            ))}
+            <button
+              onClick={() => setRowSplitId(null)}
+              className="px-1 text-xs text-[#9aa0a6] hover:text-[#17181a]"
+            >
+              ✕
+            </button>
+          </span>
+        ) : (
+          <button
+            onClick={() => setRowSplitId(t.id)}
+            disabled={savingId === t.id}
+            title={
+              t.amount < 0
+                ? "Split shared income — the others' cut moves to 'I owe roommate'"
+                : "Split this charge — the friends' share moves to 'Friends owe me'"
+            }
+            className="rounded-md border border-[#d9d9d9] px-2 py-1 text-xs text-[#565b60] hover:border-[#9aa0a6] hover:text-[#17181a] disabled:opacity-40"
+          >
+            ⑂ Split
+          </button>
+        )}
       </li>
     );
   }
@@ -203,9 +256,19 @@ export function TransactionList({
           setSoldPrompt(true);
         }
         setRows((r) =>
-          r.map((t) => (t.id === id ? { ...t, budget_category: category, reviewed: true } : t))
+          r.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  budget_category: category,
+                  reviewed: true,
+                  my_share: Number((t.amount / ways).toFixed(2)),
+                }
+              : t
+          )
         );
         setSplitWays(null);
+        setRowSplitId(null);
         router.refresh();
       }
     } finally {
