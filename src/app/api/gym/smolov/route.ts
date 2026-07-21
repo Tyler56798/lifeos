@@ -5,7 +5,8 @@ import { todayET } from "@/lib/supplements";
 import { weekdayOf } from "@/lib/gym";
 
 const DAY_NAME = "Smolov Jr — Bench";
-const EXERCISE_NAME = "Bench Press (Smolov Jr)";
+// The owner's barbell press is the incline bench (noted max 185) — the cycle runs on it.
+const EXERCISE_NAME = "Incline Barbell Bench (Smolov Jr)";
 
 // Enter/exit Smolov Jr mode. Start creates the bench day+exercise and stores
 // {one_rm, start} in user_settings; the Gym page computes prescriptions from it.

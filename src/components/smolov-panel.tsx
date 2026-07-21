@@ -5,14 +5,15 @@ import { useRouter } from "next/navigation";
 import { HU } from "@/components/health-ui";
 import { smolovPlan, type GymSet, type SmolovState } from "@/lib/gym";
 
-// The Smolov-mode week: bench 4×, everything else pared back to what recovery allows.
+// The Smolov-mode week, built from the owner's own exercises: incline bench 4×,
+// everything else pared down to what recovery allows.
 const SMOLOV_WEEK = [
-  { day: "Mon", what: "BENCH — Smolov 6×6 @ 70%", bench: true },
-  { day: "Tue", what: "Back + biceps + abs (light-moderate)", bench: false },
-  { day: "Wed", what: "BENCH — Smolov 7×5 @ 75% (+ face pulls)", bench: true },
-  { day: "Thu", what: "Legs + abs (light-moderate)", bench: false },
-  { day: "Fri", what: "BENCH — Smolov 8×4 @ 80% (+ light rows)", bench: true },
-  { day: "Sat", what: "BENCH — Smolov 10×3 @ 85%", bench: true },
+  { day: "Mon", what: "SMOLOV 6×6 @ 70% + DB hammer curls (light)", bench: true },
+  { day: "Tue", what: "Pull-ups · seated row · rear-delt pec deck · curls · rope crunches — all 2-3 reps shy", bench: false },
+  { day: "Wed", what: "SMOLOV 7×5 @ 75% + rear-delt pec deck (light)", bench: true },
+  { day: "Thu", what: "Smith squat · ham curl · leg ext · calf raise (light-mod) + decline sit-ups", bench: false },
+  { day: "Fri", what: "SMOLOV 8×4 @ 80% + seated row (light)", bench: true },
+  { day: "Sat", what: "SMOLOV 10×3 @ 85% — hardest day, nothing else", bench: true },
   { day: "Sun", what: "Full rest", bench: false },
 ];
 
@@ -53,13 +54,13 @@ export function SmolovStart() {
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-xl p-3" style={{ border: `1px solid ${HU.hairline}` }}>
       <span className="text-xs font-medium" style={{ color: HU.ink }}>
-        Current bench 1RM:
+        Incline bench 1RM:
       </span>
       <input
         inputMode="decimal"
         value={oneRm}
         onChange={(e) => setOneRm(e.target.value)}
-        placeholder="lb"
+        placeholder="185?"
         className="w-20 rounded-md border px-2 py-1 text-sm tabular-nums"
         style={{ borderColor: HU.hairline }}
       />
@@ -160,7 +161,7 @@ export function SmolovPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-bold tracking-wide">
-          ⚡ SMOLOV JR — BENCH{" "}
+          ⚡ SMOLOV JR — INCLINE BENCH{" "}
           <span className="font-normal text-white/70">
             · {state.phase === "pending"
               ? `starts ${start}`
@@ -288,13 +289,16 @@ export function SmolovPanel({
             ))}
           </div>
           <p>
-            <strong>What flips in your split.</strong> Your six-day split pauses. All pressing
-            volume now comes from the program — <em>no</em> other chest work, <em>no</em> direct
-            shoulder pressing, <em>no</em> heavy triceps (they get hammered 4×/week already;
-            extra work digs the recovery hole deeper without adding gain). Biceps are fine.
-            Back stays but light-moderate — rows and face pulls actually protect your shoulders
-            here. Legs drop to one moderate day (Thu) so Saturday's 10×3 isn't compromised. Abs
-            anywhere.
+            <strong>What flips in your split.</strong> Your six-day split pauses; the cycle runs
+            on your incline barbell bench. <strong>Cut for the month:</strong> DB flat bench,
+            cable chest fly, shoulder press, lat raises, and all three triceps moves (JM press,
+            katana extensions, cross cable) — pressing 4×/week already trains all of that, and
+            extra work just digs the recovery hole. <strong>Kept, from your own routine:</strong>{" "}
+            biceps as-is (cable face-away, hammer, spider curls — no interference), back on
+            Tuesday (pull-ups, seated row, barbell rows optional-light) plus rear-delt pec deck
+            for shoulder health, legs once on Thursday (smith squat, ham curl, leg extensions,
+            calf raise at ~70% effort so Saturday's 10×3 survives), abs whenever (decline
+            sit-ups, rope crunches).
           </p>
           <p>
             <strong>Diet.</strong> Never run this in a deficit. Go +300–500 kcal over maintenance

@@ -153,7 +153,9 @@ export function ExerciseCard({
 
   const repRange =
     exercise.rep_low && exercise.rep_high
-      ? `${exercise.rep_low}–${exercise.rep_high}`
+      ? exercise.rep_low === exercise.rep_high
+        ? `${exercise.rep_high}`
+        : `${exercise.rep_low}–${exercise.rep_high}`
       : exercise.rep_high
         ? `≤${exercise.rep_high}`
         : exercise.rep_low
