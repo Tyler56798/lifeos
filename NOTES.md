@@ -207,3 +207,18 @@ supplement stack to seed when owner provides.
 - **Un-review** (`/api/transactions/unreview`) only flips `reviewed=false`;
   category, splits, and ledger effects stay until the re-review changes them —
   so un-review + re-confirm is a no-op on balances.
+
+## Gym page (2026-07-21)
+
+- Third Health page: `/gym` — 6-day split, Sunday rest, mix-and-match friendly.
+- Tables: gym_days (default_weekday 0-6), gym_exercises (unique per day+name so
+  re-imports keep history), gym_sets (one row per checked-off set, weight 0 =
+  bodyweight, unique per exercise+date+set_number), gym_sessions (which split
+  day a date was; explicit pick overrides the weekday default).
+- Routine source of truth = owner's pasted notes → `/api/gym/import` (Claude
+  parses to structured days/exercises; replace-mode deactivates old days but
+  set history survives).
+- Progressive overload = double progression: all sets at rep_high → suggest
+  +5 lb (+10 if ≥100 lb); otherwise "beat last time" with last session shown.
+- Chat: log_lift ("bench 185 for 8") appends the next set today and pins the
+  day's session. log_workout stays for cardio / off-routine.

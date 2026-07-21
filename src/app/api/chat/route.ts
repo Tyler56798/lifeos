@@ -192,6 +192,24 @@ const tools: Anthropic.Tool[] = [
     },
   },
   {
+    name: "log_lift",
+    description:
+      "Check off one set mid-lift: 'bench 185 for 8', 'incline press 70s for 10' (dumbbells → " +
+      "70), 'pull-ups, 12 bodyweight' (weight 0). Matches against the gym routine and logs the " +
+      "next set for that exercise today.",
+    input_schema: {
+      type: "object",
+      properties: {
+        exercise: { type: "string", description: "Exercise name as said; matched fuzzily against the routine" },
+        weight: { type: "number", description: "Load in lb; 0 for bodyweight" },
+        reps: { type: "number", description: "Reps completed" },
+        set_number: { type: "number", description: "Explicit set number; omit to auto-append" },
+        date: { type: "string", description: "YYYY-MM-DD; omit for today" },
+      },
+      required: ["exercise", "weight", "reps"],
+    },
+  },
+  {
     name: "set_water_bottle",
     description:
       "Save the size of the user's water bottle ('my bottle is 32 ounces' / 'my bottle is a liter' " +
@@ -675,6 +693,83 @@ async function runTool(
     return JSON.stringify({ ok: true, type: input.type });
   }
 
+  if (name === "log_lift") {
+    const query = String(input.exercise ?? "").trim();
+    const weight = Number(input.weight);
+    const reps = Number(input.reps);
+    if (!query || !Number.isFinite(weight) || weight < 0 || !Number.isInteger(reps) || reps < 1) {
+      return JSON.stringify({ error: "exercise, weight (>= 0), and reps (>= 1) required" });
+    }
+    // Full-phrase match first, then loosen to the first word ("bench" → "Bench Press").
+    let { data: matches } = await admin
+      .from("gym_exercises")
+      .select("id, day_id, name, target_sets, rep_high")
+      .eq("user_id", userId)
+      .eq("active", true)
+      .ilike("name", `%${query}%`)
+      .limit(2);
+    if (!matches?.length) {
+      ({ data: matches } = await admin
+        .from("gym_exercises")
+        .select("id, day_id, name, target_sets, rep_high")
+        .eq("user_id", userId)
+        .eq("active", true)
+        .ilike("name", `%${query.split(/[\s(]/)[0]}%`)
+        .limit(2));
+    }
+    const exercise = matches?.[0];
+    if (!exercise) {
+      return JSON.stringify({
+        error: `No exercise matching "${query}" in the routine — import/update the routine on the Gym page first`,
+      });
+    }
+    const date = dateOr(input.date);
+    const { data: existing } = await admin
+      .from("gym_sets")
+      .select("set_number, weight, reps")
+      .eq("user_id", userId)
+      .eq("exercise_id", exercise.id)
+      .eq("date", date)
+      .order("set_number");
+    const setNumber = Number.isInteger(Number(input.set_number))
+      ? Number(input.set_number)
+      : (existing?.length ?? 0) + 1;
+    const { error } = await admin.from("gym_sets").upsert(
+      { user_id: userId, exercise_id: exercise.id, date, set_number: setNumber, weight, reps },
+      { onConflict: "user_id,exercise_id,date,set_number" }
+    );
+    if (error) return JSON.stringify({ error: error.message });
+    // First set of the day also pins today's session to this exercise's split day.
+    await admin
+      .from("gym_sessions")
+      .upsert({ user_id: userId, date, day_id: exercise.day_id }, { onConflict: "user_id,date" })
+      .select("id");
+    // Last-session context so the confirmation can talk progressive overload.
+    const { data: prior } = await admin
+      .from("gym_sets")
+      .select("date, weight, reps")
+      .eq("user_id", userId)
+      .eq("exercise_id", exercise.id)
+      .lt("date", date)
+      .order("date", { ascending: false })
+      .order("set_number")
+      .limit(8);
+    const lastDate = prior?.[0]?.date;
+    const lastTime = (prior ?? [])
+      .filter((s) => s.date === lastDate)
+      .map((s) => `${Number(s.weight)}×${s.reps}`)
+      .join(", ");
+    return JSON.stringify({
+      ok: true,
+      exercise: exercise.name,
+      set_number: setNumber,
+      logged: `${weight}×${reps}`,
+      sets_done_today: (existing?.length ?? 0) + (Number.isInteger(Number(input.set_number)) ? 0 : 1),
+      target_sets: exercise.target_sets,
+      last_session: lastTime || "first time",
+    });
+  }
+
   if (name === "set_earmark") {
     const amount = Number(input.amount);
     const label = String(input.label ?? "").trim().slice(0, 100);
@@ -831,6 +926,7 @@ Rules:
 - After acting, reply with a one- or two-sentence confirmation including the new net worth when an account changed.
 - Ask for clarification only when a value or target is genuinely ambiguous.
 - Health logging is live: weight/BP/resting HR (log_health_metric), workouts (log_workout).
+- Lifting: "bench 185 for 8" mid-workout → log_lift (one call per set). Confirm with sets done vs target and whether they beat last session ("set 2/4 logged — last time was 185×7, that's a beat"). Dumbbell shorthand "the 70s" = 70 lb. log_workout is only for cardio or gym visits outside the routine.
 - Food: when the user describes what they ate ("300g potatoes and 2 eggs"), use log_food and estimate macros + micronutrients yourself. Only use log_macros when they state macro totals directly. Confirm food logs briefly with your macro estimate ("logged — ~52p/64c/12f, 580 cal").
 - Supplements: "took X" → log_supplement_intake per compound. Match generously against the stack above ("my peptide"/"MK" = Ibutamoren).
 - Water: "finished a bottle"/"killed my water" → log_water. Mention remaining bottles to hit the goal. If bottle size or goal is NOT SET and the user mentions water, ask for it once and save with set_water_bottle / set_water_goal.
