@@ -306,3 +306,12 @@ supplement stack to seed when owner provides.
   still executes — computed styles said blur applied, paint said otherwise.
   Reload the tab before trusting pixels.
 - Vanguard → "Vanguard Brokerage"; all SoFi accounts lose trailing ••1234.
+
+## Privacy mode: charts show dummy data (2026-07-21)
+
+- Hide $ no longer blurs charts. usePrivacy() (localStorage + "lifeos-privacy"
+  event) makes NetWorthChart and MonthlyBars render randomly generated series
+  while ON: trend = noisy upward curve (random start/end each load), income
+  bars 300-11.5k, NW change bars -2.5k..7.5k. Real dates/months kept, axes and
+  tooltips visible — the app demos naturally while revealing nothing.
+- Text numbers (.priv) still blur at 0.22em.

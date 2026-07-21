@@ -367,7 +367,7 @@ export default async function FinancePage() {
 
         <FinCategory name="Net Worth Trend">
           <div className="rounded-xl p-5" style={{ border: `1px solid ${HAIRLINE}` }}>
-            <div className="priv-chart"><NetWorthChart
+            <div><NetWorthChart
               points={nwPoints}
               goalValue={GOAL_VALUE}
               goalDate={GOAL_DATE}
@@ -379,14 +379,14 @@ export default async function FinancePage() {
               <p className="mb-3 text-sm font-semibold" style={{ color: INK }}>
                 Income by month · goal <span className="priv">$10k</span>
               </p>
-              <div className="priv-chart"><MonthlyBars data={incomeBars} target={10000} valueLabel="Income" /></div>
+              <div><MonthlyBars data={incomeBars} target={10000} valueLabel="Income" dummyRange={[300, 11500]} /></div>
             </div>
             <div className="rounded-xl p-5" style={{ border: `1px solid ${HAIRLINE}` }}>
               <p className="mb-3 text-sm font-semibold" style={{ color: INK }}>
                 Net worth change by month
               </p>
               {nwChangeBars.length ? (
-                <div className="priv-chart"><MonthlyBars data={nwChangeBars} target={null} valueLabel="Change" /></div>
+                <div><MonthlyBars data={nwChangeBars} target={null} valueLabel="Change" dummyRange={[-2500, 7500]} /></div>
               ) : (
                 <p className="text-xs" style={{ color: SUB }}>
                   Needs two months of snapshots.

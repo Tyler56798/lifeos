@@ -11,6 +11,7 @@ export function PrivacyToggle() {
     const saved = localStorage.getItem("lifeos-privacy") === "on";
     setOn(saved);
     document.documentElement.dataset.privacy = saved ? "on" : "off";
+    window.dispatchEvent(new Event("lifeos-privacy"));
   }, []);
 
   function toggle() {
@@ -18,6 +19,7 @@ export function PrivacyToggle() {
     setOn(next);
     localStorage.setItem("lifeos-privacy", next ? "on" : "off");
     document.documentElement.dataset.privacy = next ? "on" : "off";
+    window.dispatchEvent(new Event("lifeos-privacy"));
   }
 
   return (

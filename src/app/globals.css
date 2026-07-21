@@ -30,18 +30,9 @@ html {
   filter: blur(0.22em);
   user-select: none;
 }
-/* Charts marked .priv-chart keep their shapes and date/month axis; the value
-   axis and goal-line labels blur, tooltips disappear. Recharts renders y-axis
-   tick labels in a separate z-index layer whose class is
-   "recharts-yAxis-tick-labels" — the substring match covers every variant. */
-:root[data-privacy="on"] .priv-chart [class*="recharts-yAxis"],
-:root[data-privacy="on"] .priv-chart .recharts-reference-line text,
-:root[data-privacy="on"] .priv-chart .recharts-label {
-  filter: blur(4px);
-}
-:root[data-privacy="on"] .priv-chart .recharts-tooltip-wrapper {
-  display: none;
-}
+/* Finance charts don't blur — in privacy mode they render randomly generated
+   dummy data instead (see usePrivacy in charts.tsx), so shapes, axes, and
+   tooltips all look real while revealing nothing. */
 
 /* Mobile: no rubber-band white gap above the header, no visible scrollbar,
    and nothing may create sideways scroll — the app is exactly one screen wide */
