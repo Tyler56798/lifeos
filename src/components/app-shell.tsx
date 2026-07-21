@@ -66,8 +66,7 @@ export function AppShell({
         <div className="mt-1">
           <p className="flex items-center gap-2 px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}><IconPulse size={16} /> Health</p>
           {navItem("/health", "Health Data", active === "health", true)}
-          {navItem("/food", "Food", active === "food", true)}
-          {navItem("/health#supplements", "Supplements", false, true)}
+          {navItem("/food", "Food & Supplements", active === "food", true)}
         </div>
         <div className="mt-1">
           <p className="flex items-center gap-2 px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}><IconFinance size={16} /> Finance</p>

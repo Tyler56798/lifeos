@@ -17,10 +17,6 @@ import {
   type RowStatus,
 } from "@/components/health-ui";
 import { LightTrend } from "@/components/light-trend";
-import { TakeButton } from "@/components/take-button";
-import { WaterButton } from "@/components/water-button";
-import { cycleStatus, dueOn, todayET, type Compound as CompoundT } from "@/lib/supplements";
-import { etHour } from "@/lib/water";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Health Data — LifeOS" };
@@ -80,10 +76,6 @@ export default async function HealthPage() {
     { data: panels },
     { data: recentWorkouts },
     { data: reports },
-    { data: compounds },
-    { data: todayIntake },
-    { data: waterSettings },
-    { data: waterRows },
   ] = await Promise.all([
     supabase.from("health_metrics").select("date, value").eq("type", "weight").order("date").limit(730),
     supabase.from("health_metrics").select("type, value, unit, date").order("date", { ascending: false }).limit(40),
@@ -94,16 +86,6 @@ export default async function HealthPage() {
     supabase.from("blood_panels").select("id, date, note, extracted_json, created_at").order("date", { ascending: false, nullsFirst: false }),
     supabase.from("workouts").select("date, type, detail").order("date", { ascending: false }).limit(7),
     supabase.from("weekly_reports").select("week_start, content").order("week_start", { ascending: false }).limit(1),
-    supabase.from("compounds").select("*").eq("active", true).order("kind").order("name"),
-    supabase
-      .from("supplement_intake")
-      .select("compound_id")
-      .eq("date", new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" })),
-    supabase.from("user_settings").select("key, value").in("key", ["water_bottle_oz", "water_goal_oz"]),
-    supabase
-      .from("water_intake")
-      .select("amount_oz")
-      .eq("date", new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" })),
   ]);
 
   // ---------- Vitals ----------
@@ -229,25 +211,6 @@ export default async function HealthPage() {
   const latestReport = reports?.[0];
   const shell = await getShellData(supabase);
 
-  // ---------- Supplements & compounds ----------
-  const today = todayET();
-  const compoundList = (compounds ?? []) as CompoundT[];
-  const takenToday = new Set((todayIntake ?? []).map((i) => i.compound_id));
-  const dueToday = compoundList.filter((c) => dueOn(c, today));
-  const offToday = compoundList.filter((c) => c.active && !dueOn(c, today));
-
-  // ---------- Water ----------
-  const waterSetting = (key: string) => {
-    const n = Number(waterSettings?.find((s) => s.key === key)?.value);
-    return Number.isFinite(n) && n > 0 ? n : null;
-  };
-  const bottleOz = waterSetting("water_bottle_oz");
-  const goalOz = waterSetting("water_goal_oz");
-  const consumedOz = (waterRows ?? []).reduce((s, r) => s + Number(r.amount_oz), 0);
-  const paceFrac = Math.min(1, Math.max(0, (etHour() - 8) / 14));
-  const expectedOz = goalOz ? Math.round(goalOz * paceFrac) : null;
-  const behindOz = expectedOz != null ? Math.max(0, expectedOz - consumedOz) : null;
-
   return (
     <AppShell active="health" chatMessages={shell.chatMessages} notifications={shell.notifications}>
       <div className="mx-auto w-full max-w-5xl" style={{ color: HU.ink }}>
@@ -370,133 +333,6 @@ export default async function HealthPage() {
             </div>
           </div>
         </section>
-
-        {/* ---------- SUPPLEMENTS & COMPOUNDS ---------- */}
-        <div id="supplements" />
-        <CollapsibleCategory name="Supplements & Compounds">
-          <div className="rounded-xl p-5" style={{ border: `1px solid ${HU.hairline}` }}>
-            <p className="mb-3 text-sm font-semibold" style={{ color: HU.ink }}>
-              Take today{" "}
-              <span style={{ color: HU.faint }}>
-                ({dueToday.filter((c) => takenToday.has(c.id)).length}/{dueToday.length} done)
-              </span>
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {dueToday.map((c) => {
-                const cyc = cycleStatus(c, today);
-                return (
-                  <div
-                    key={c.id}
-                    className="flex items-center gap-3 rounded-lg px-3 py-2"
-                    style={{
-                      border: `1px solid ${HU.hairline}`,
-                      opacity: takenToday.has(c.id) ? 0.65 : 1,
-                    }}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium" style={{ color: HU.ink }}>
-                        {c.name}
-                      </p>
-                      <p className="text-xs" style={{ color: HU.sub }}>
-                        {c.dose != null && `${c.dose} ${c.unit ?? ""}`}
-                        {c.timing && ` · ${c.timing}`}
-                        {c.schedule === "weekdays" && " · weekdays"}
-                        {cyc.phase === "on" && c.cycle_weeks_on && (
-                          <> · {c.cycle_weeks_on}w on / {c.cycle_weeks_off}w off</>
-                        )}
-                      </p>
-                      {cyc.phase === "on" && cyc.breakInDays != null && (
-                        <p className="mt-0.5 text-xs font-medium" style={{ color: "#b8763a" }}>
-                          ⚠ tolerance break starts in {cyc.breakInDays} day{cyc.breakInDays === 1 ? "" : "s"}
-                        </p>
-                      )}
-                    </div>
-                    <TakeButton compoundId={c.id} taken={takenToday.has(c.id)} />
-                  </div>
-                );
-              })}
-            </div>
-            {offToday.length > 0 && (
-              <div className="mt-4">
-                <p className="mb-2 text-xs font-semibold" style={{ color: HU.faint }}>
-                  Not today
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {offToday.map((c) => {
-                    const cyc = cycleStatus(c, today);
-                    return (
-                      <span
-                        key={c.id}
-                        className="rounded-full px-3 py-1 text-xs"
-                        style={{ background: "#f4f5f6", color: HU.sub }}
-                      >
-                        {c.name}
-                        {cyc.phase === "off"
-                          ? ` — off cycle, resumes ${cyc.resumesOn}`
-                          : c.schedule === "weekdays"
-                            ? " — weekdays only"
-                            : ""}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            <p className="mt-3 text-xs" style={{ color: HU.faint }}>
-              Voice works too: &ldquo;took bromantane and my ibutamoren&rdquo;. Personal logging
-              tool — not medical advice.
-            </p>
-          </div>
-
-          {/* Hydration */}
-          <div className="mt-4 rounded-xl p-5" style={{ border: `1px solid ${HU.hairline}` }}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm font-semibold" style={{ color: HU.ink }}>
-                Water{" "}
-                <span style={{ color: HU.faint }}>
-                  {goalOz ? `${consumedOz}/${goalOz} oz` : `${consumedOz} oz today`}
-                  {bottleOz && goalOz
-                    ? ` · ${Math.max(0, Math.ceil((goalOz - consumedOz) / bottleOz))} bottles left`
-                    : ""}
-                </span>
-              </p>
-              <WaterButton bottleOz={bottleOz} canUndo={(waterRows?.length ?? 0) > 0} />
-            </div>
-            {goalOz ? (
-              <>
-                <div className="relative mt-3 h-2.5 w-full overflow-hidden rounded-full" style={{ background: "#eef1f4" }}>
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${Math.min(100, (consumedOz / goalOz) * 100)}%`,
-                      background: "#2f6fb3",
-                    }}
-                  />
-                  {expectedOz != null && expectedOz > 0 && (
-                    <div
-                      className="absolute top-0 h-full w-0.5"
-                      style={{ left: `${Math.min(100, (expectedOz / goalOz) * 100)}%`, background: HU.ink }}
-                      title={`Pace: ${expectedOz} oz by now`}
-                    />
-                  )}
-                </div>
-                <p className="mt-2 text-xs" style={{ color: behindOz && bottleOz && behindOz > bottleOz ? "#b8763a" : HU.sub }}>
-                  {behindOz && behindOz > 0
-                    ? `${behindOz} oz behind an even 8am–10pm pace`
-                    : consumedOz >= goalOz
-                      ? "Goal hit — nice."
-                      : "On pace."}{" "}
-                  Say &ldquo;finished a bottle&rdquo; in chat or tap the button.
-                </p>
-              </>
-            ) : (
-              <p className="mt-2 text-xs" style={{ color: HU.sub }}>
-                Tell chat your bottle size and daily goal (&ldquo;my bottle is 32 oz, I want a
-                gallon a day&rdquo;) to start tracking.
-              </p>
-            )}
-          </div>
-        </CollapsibleCategory>
 
         {/* ---------- VITALS ---------- */}
         <CollapsibleCategory name="Vitals">
