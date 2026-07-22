@@ -269,7 +269,7 @@ export default async function FinancePage() {
   const shell = await getShellData(supabase);
 
   return (
-    <AppShell active="finance" chatMessages={chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive}>
+    <AppShell active="finance" chatMessages={chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode}>
       <div className="mx-auto w-full max-w-5xl">
         <h1 className="flex items-center gap-2 text-4xl font-medium tracking-tight" style={{ color: INK }}>
           Finance{" "}

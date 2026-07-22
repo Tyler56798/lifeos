@@ -10,6 +10,13 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 export async function getShellData(supabase: Supabase) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 
+  const {
+    data: { user: shellUser },
+  } = await supabase.auth.getUser();
+  const demoMode =
+    !!process.env.DEMO_EMAIL &&
+    shellUser?.email?.toLowerCase() === process.env.DEMO_EMAIL.toLowerCase();
+
   const [
     { data: chat },
     { data: weightToday },
@@ -90,5 +97,6 @@ export async function getShellData(supabase: Supabase) {
     chatMessages: ((chat ?? []).reverse() as { id: string; role: "user" | "assistant"; content: string }[]),
     notifications,
     smolovActive: (waterSettings ?? []).some((s) => s.key === "smolov"),
+    demoMode,
   };
 }

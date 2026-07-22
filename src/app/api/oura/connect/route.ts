@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getRealOwner } from "@/lib/auth";
 
 // Kicks off the Oura OAuth flow.
 export async function GET(request: Request) {
-  const user = await getOwner();
+  const user = await getRealOwner();
   if (!user) return NextResponse.redirect(new URL("/login", request.url));
 
   const origin = new URL(request.url).origin;

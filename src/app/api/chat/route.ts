@@ -935,7 +935,20 @@ export async function POST(request: Request) {
     data: { user },
   } = await supabase.auth.getUser();
   const allowedEmail = process.env.ALLOWED_EMAIL?.toLowerCase();
-  if (!user || user.email?.toLowerCase() !== allowedEmail) {
+  const demoEmail = process.env.DEMO_EMAIL?.toLowerCase();
+  if (!user || !user.email) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  // Demo visitors get a canned reply — no Claude calls on the class account.
+  if (demoEmail && user.email.toLowerCase() === demoEmail) {
+    return NextResponse.json({
+      reply:
+        "Chat is disabled in the class demo — in the real app this is a voice-first Claude " +
+        "assistant that logs food, workouts, money, and supplements from natural language " +
+        "(\"bench 185 for 8\", \"had a bagel with cream cheese\", \"took my creatine\").",
+    });
+  }
+  if (user.email.toLowerCase() !== allowedEmail) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   if (!process.env.ANTHROPIC_API_KEY) {

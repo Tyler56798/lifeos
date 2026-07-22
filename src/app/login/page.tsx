@@ -12,6 +12,15 @@ export default function LoginPage() {
           Private dashboard. Owner sign-in only.
         </p>
         {supabaseConfigured() ? <LoginForm /> : <SetupNotice />}
+        {supabaseConfigured() && process.env.DEMO_EMAIL && (
+          <a
+            href="/api/demo"
+            className="mt-4 block w-full rounded-lg border px-4 py-2.5 text-center text-sm font-medium"
+            style={{ borderColor: "#d9d9d9", color: "#3c4043" }}
+          >
+            👀 View class demo — sample data, no sign-in
+          </a>
+        )}
       </div>
     </main>
   );

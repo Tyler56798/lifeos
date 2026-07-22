@@ -21,12 +21,14 @@ export function AppShell({
   chatMessages,
   notifications = [],
   smolovActive = false,
+  demoMode = false,
   children,
 }: {
   active: "home" | "health" | "food" | "gym" | "smolov" | "finance" | "transactions";
   chatMessages: ChatMessage[];
   notifications?: string[];
   smolovActive?: boolean;
+  demoMode?: boolean;
   children: React.ReactNode;
 }) {
   const router = useRouter();
@@ -72,6 +74,11 @@ export function AppShell({
       >
         <Link href="/" className="mb-5 flex items-center gap-2 px-2 text-[15px] font-bold tracking-tight">
           <LogoMark size={22} className="text-[#ee5f33]" /> LIFEOS
+          {demoMode && (
+            <span className="rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white" style={{ background: ACCENT }}>
+              DEMO
+            </span>
+          )}
         </Link>
         <Link href="/" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium" style={active === "home" ? { background: INK, color: "#fff" } : { color: INK }}><IconHome size={16} /> Home</Link>
         <div className="mt-1">

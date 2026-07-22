@@ -58,8 +58,10 @@ export async function proxy(request: NextRequest) {
 
   const isLoginPage = request.nextUrl.pathname === "/login";
   const allowedEmail = process.env.ALLOWED_EMAIL?.toLowerCase();
+  const demoEmail = process.env.DEMO_EMAIL?.toLowerCase();
+  const email = user?.email?.toLowerCase();
   const isOwner =
-    !!user && !!allowedEmail && user.email?.toLowerCase() === allowedEmail;
+    !!user && !!email && (email === allowedEmail || (!!demoEmail && email === demoEmail));
 
   if (user && !isOwner) {
     await supabase.auth.signOut();

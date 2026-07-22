@@ -43,7 +43,7 @@ export default async function TransactionsPage() {
   }));
 
   return (
-    <AppShell active="transactions" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive}>
+    <AppShell active="transactions" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode}>
       <div className="mx-auto w-full max-w-5xl">
         <h1 className="text-4xl font-medium tracking-tight" style={{ color: "#17181a" }}>
           Transactions

@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getRealOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 120;
@@ -42,7 +42,7 @@ function parseJson(text: string): Record<string, unknown> | null {
 
 // Upload a blood-panel or DEXA PDF → private bucket → Claude extracts values.
 export async function POST(request: Request) {
-  const user = await getOwner();
+  const user = await getRealOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const form = await request.formData().catch(() => null);

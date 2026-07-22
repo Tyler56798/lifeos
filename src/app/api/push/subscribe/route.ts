@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getRealOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // GET: the VAPID public key (safe to expose) + whether this route is usable.
 export async function GET() {
-  const user = await getOwner();
+  const user = await getRealOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const publicKey = process.env.VAPID_PUBLIC_KEY;
   if (!publicKey) return NextResponse.json({ error: "Push not configured" }, { status: 500 });
@@ -13,7 +13,7 @@ export async function GET() {
 
 // POST: store this browser's push subscription.
 export async function POST(request: Request) {
-  const user = await getOwner();
+  const user = await getRealOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json().catch(() => null);
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
 
 // DELETE: drop this browser's subscription.
 export async function DELETE(request: Request) {
-  const user = await getOwner();
+  const user = await getRealOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json().catch(() => null);

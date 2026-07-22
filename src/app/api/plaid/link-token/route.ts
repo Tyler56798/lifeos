@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { CountryCode, Products } from "plaid";
-import { getOwner } from "@/lib/auth";
+import { getRealOwner } from "@/lib/auth";
 import { plaidClient } from "@/lib/plaid";
 
 // Creates a Plaid Link token to open the Link widget in the browser.
 export async function POST() {
-  const user = await getOwner();
+  const user = await getRealOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!process.env.PLAID_CLIENT_ID || !process.env.PLAID_SECRET) {
     return NextResponse.json({ error: "Plaid keys not configured" }, { status: 500 });

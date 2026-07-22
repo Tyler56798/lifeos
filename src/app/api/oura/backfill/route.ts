@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getRealOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { syncOura } from "@/lib/oura";
 
@@ -8,7 +8,7 @@ export const maxDuration = 300;
 // Full-history Oura backfill (for accounts connected before this existed,
 // or to re-pull everything).
 export async function POST() {
-  const user = await getOwner();
+  const user = await getRealOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const admin = createAdminClient();

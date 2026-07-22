@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getRealOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { exchangeOuraCode, saveOuraTokens, syncOura } from "@/lib/oura";
 
@@ -7,7 +7,7 @@ export const maxDuration = 300;
 
 // Oura OAuth callback: exchange the code, store encrypted tokens, first sync.
 export async function GET(request: Request) {
-  const user = await getOwner();
+  const user = await getRealOwner();
   if (!user) return NextResponse.redirect(new URL("/login", request.url));
 
   const url = new URL(request.url);

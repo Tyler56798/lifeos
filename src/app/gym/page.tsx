@@ -180,7 +180,7 @@ export default async function GymPage() {
   const doneThisWeek = weekDays.filter((w) => w.done).length;
 
   return (
-    <AppShell active="gym" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive}>
+    <AppShell active="gym" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode}>
       <div className="mx-auto w-full max-w-5xl" style={{ color: HU.ink }}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getRealOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptSecret } from "@/lib/crypto";
 import { plaidClient, syncItemBalances, syncItemTransactions, type PlaidItemRow } from "@/lib/plaid";
@@ -9,7 +9,7 @@ export const maxDuration = 60;
 // After Link succeeds: exchange public_token, store encrypted access token,
 // create the linked accounts, and run a first sync.
 export async function POST(request: Request) {
-  const user = await getOwner();
+  const user = await getRealOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json().catch(() => null);

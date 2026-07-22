@@ -326,3 +326,16 @@ supplement stack to seed when owner provides.
   real numbers never flash; CSS hides unmasked .priv until the masker runs
   (suppressHydrationWarning on <html> for the pre-paint attribute).
 - Charts already render randomized series. Blur is fully gone.
+
+## Class demo account (2026-07-22)
+
+- "View class demo" button on /login → GET /api/demo signs into the shared
+  demo user (DEMO_EMAIL/DEMO_PASSWORD env, demo@lifeos.fit) and lands on Home.
+  RLS keeps it fully isolated from the owner's rows; DEMO badge in the shell.
+- getOwner() now = owner OR demo (data routes; demo can click everything).
+  getRealOwner() = strictly owner, used by: plaid/*, oura/*, push/subscribe,
+  health/upload, gym/import, chat (demo gets a canned reply, no Claude calls).
+- Seeded: 6 manual accounts (~$14k NW), 12mo net-worth snapshots, budgets,
+  paychecks, 12 transactions (3 unreviewed), 3-day gym split with history,
+  4 supplements, food/macros/water, 30d weight+Oura, daily_log, tasks, chat.
+- Reseed anytime: recreate scripts/_tmp-demo pattern (idempotent wipe+seed).

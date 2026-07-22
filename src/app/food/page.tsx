@@ -194,7 +194,7 @@ export default async function FoodPage() {
   const behindOz = expectedOz != null ? Math.max(0, expectedOz - consumedOz) : null;
 
   return (
-    <AppShell active="food" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive}>
+    <AppShell active="food" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode}>
       <div className="mx-auto w-full max-w-5xl" style={{ color: HU.ink }}>
         <h1 className="text-4xl font-medium tracking-tight">Food &amp; Supplements</h1>
         <p className="mt-2 text-xs font-semibold">
