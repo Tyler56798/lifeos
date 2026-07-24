@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPush } from "@/lib/push";
 import { dueOn, todayET, type Compound } from "@/lib/supplements";
 import { macroTargets } from "@/lib/nutrition-targets";
-import { smolovState, weekdayOf, type GymSet, type SmolovSettings } from "@/lib/gym";
+import { smolovState, smolovSurplusActive, weekdayOf, type GymSet, type SmolovSettings } from "@/lib/gym";
 
 export const maxDuration = 60;
 
@@ -88,7 +88,7 @@ async function briefForUser(admin: Admin, userId: string) {
     lastWeight?.[0] ? Number(lastWeight[0].value) : null,
     (macroOverridesRow?.value ?? null) as import("@/lib/nutrition-targets").MacroOverrides | null
   );
-  const calTarget = targets.calories.target + (smolov ? 400 : 0);
+  const calTarget = targets.calories.target + (smolovSurplusActive(smolov, today) ? 400 : 0);
   if (yMacros?.calories != null) {
     const diff = Math.round(Number(yMacros.calories) - calTarget);
     lines.push(

@@ -6,7 +6,7 @@ import { getShellData } from "@/lib/shell-data";
 import { HU } from "@/lib/palette";
 import { SmolovPanel } from "@/components/smolov-panel";
 import { todayET } from "@/lib/supplements";
-import { smolovState, type GymSet, type SmolovSettings } from "@/lib/gym";
+import { smolovState, smolovSurplusActive, type GymSet, type SmolovSettings } from "@/lib/gym";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Smolov Jr — LifeOS" };
@@ -71,6 +71,7 @@ export default async function SmolovPage() {
             exerciseId={smolov.exercise_id}
             todaySets={todaySets}
             sessionsDone={sessionsDone}
+            surplusOn={smolovSurplusActive(smolov, today)}
           />
         </div>
 

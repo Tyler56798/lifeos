@@ -28,6 +28,26 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, stopped: true });
   }
 
+  // Toggle just the +400 kcal food surplus without leaving the program.
+  if (action === "surplus") {
+    const on = body?.on === true;
+    const { data: row } = await admin
+      .from("user_settings")
+      .select("value")
+      .eq("user_id", user.id)
+      .eq("key", "smolov")
+      .maybeSingle();
+    if (!row?.value) {
+      return NextResponse.json({ error: "Smolov mode is not active" }, { status: 400 });
+    }
+    await admin
+      .from("user_settings")
+      .update({ value: { ...(row.value as object), surplus_off: !on } })
+      .eq("user_id", user.id)
+      .eq("key", "smolov");
+    return NextResponse.json({ ok: true, surplus: on });
+  }
+
   if (action === "start") {
     const oneRm = Number(body?.one_rm);
     if (!Number.isFinite(oneRm) || oneRm < 45 || oneRm > 1000) {

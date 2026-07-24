@@ -82,7 +82,21 @@ export function overloadHint(last: GymSet[], ex: GymExercise): OverloadHint {
 // 3 weeks, 4 sessions/week. Weeks 2 and 3 add flat pounds on top of the week-1
 // percentages. Week 4 = rest a few days, then test the new 1RM.
 
-export type SmolovSettings = { one_rm: number; start: string; exercise_id: string; day_id: string };
+export type SmolovSettings = {
+  one_rm: number;
+  start: string;
+  exercise_id: string;
+  day_id: string;
+  surplus_off?: boolean; // owner manually disabled the +400 kcal food surplus
+};
+
+/**
+ * The +400 kcal food surplus: applies only while the cycle is actually
+ * running, and can be switched off mid-program without exiting Smolov mode.
+ */
+export function smolovSurplusActive(settings: SmolovSettings | null, dateISO: string): boolean {
+  return !!settings && !settings.surplus_off && smolovState(settings, dateISO).phase === "running";
+}
 
 export const SMOLOV_SESSIONS = [
   { weekday: 1, label: "Monday", sets: 6, reps: 6, pct: 0.7 },

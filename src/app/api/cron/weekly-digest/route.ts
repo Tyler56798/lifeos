@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPush } from "@/lib/push";
 import { todayET } from "@/lib/supplements";
 import { macroTargets, type MacroOverrides } from "@/lib/nutrition-targets";
+import { smolovSurplusActive, type SmolovSettings } from "@/lib/gym";
 
 export const maxDuration = 60;
 
@@ -55,7 +56,9 @@ async function digestForUser(admin: Admin, userId: string) {
     lastWeight?.[0] ? Number(lastWeight[0].value) : null,
     (overridesRow?.value ?? null) as MacroOverrides | null
   );
-  const calTarget = targets.calories.target + (smolovRow?.value ? 400 : 0);
+  const calTarget =
+    targets.calories.target +
+    (smolovSurplusActive((smolovRow?.value ?? null) as SmolovSettings | null, today) ? 400 : 0);
   const daysLogged = (macros ?? []).length;
   if (daysLogged) {
     const avgCal = Math.round((macros ?? []).reduce((s, m) => s + Number(m.calories ?? 0), 0) / daysLogged);

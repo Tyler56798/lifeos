@@ -7,7 +7,8 @@ import { TakeButton } from "@/components/take-button";
 import { WaterButton } from "@/components/water-button";
 import { cycleStatus, dueOn, todayET, type Compound as CompoundT } from "@/lib/supplements";
 import { etHour } from "@/lib/water";
-import { smolovState, type SmolovSettings } from "@/lib/gym";
+import { smolovState, smolovSurplusActive, type SmolovSettings } from "@/lib/gym";
+import { SmolovSurplusToggle } from "@/components/smolov-panel";
 import {
   MICRO_TARGETS,
   macroTargets,
@@ -142,9 +143,11 @@ export default async function FoodPage() {
     getShellData(supabase),
   ]);
 
-  // Smolov mode runs a bigger surplus: +400 kcal on the daily target.
+  // Smolov mode runs a bigger surplus: +400 kcal on the daily target —
+  // unless the owner switched the surplus off without exiting the program.
   const smolovSettings = (waterSettings?.find((s) => s.key === "smolov")?.value ?? null) as SmolovSettings | null;
   const smolovRunning = smolovSettings ? smolovState(smolovSettings, today).phase === "running" : false;
+  const surplusOn = smolovSurplusActive(smolovSettings, today);
 
   const logs = (weekLogs ?? []) as FoodLog[];
   const todayLogs = logs.filter((l) => l.date === today);
@@ -155,7 +158,7 @@ export default async function FoodPage() {
     | import("@/lib/nutrition-targets").MacroOverrides
     | null;
   const baseT = macroTargets(lastWeight?.[0] ? Number(lastWeight[0].value) : null, macroOverrides);
-  const macroT = smolovRunning
+  const macroT = surplusOn
     ? { ...baseT, calories: { ...baseT.calories, target: baseT.calories.target + 400 } }
     : baseT;
   const sumMacro = (rows: typeof weekMacros, key: "protein_g" | "carbs_g" | "fat_g" | "calories") =>
@@ -201,7 +204,10 @@ export default async function FoodPage() {
           Supplements, water, and every macro + micronutrient vs. optimal daily targets — updated
           the moment you log
           {smolovRunning && (
-            <span style={{ color: "#2d7f9d" }}> · ⚡ Smolov surplus active: +400 kcal target</span>
+            <span style={{ color: "#2d7f9d" }}>
+              {" "}· ⚡ Smolov surplus {surplusOn ? "active: +400 kcal target" : "off — maintenance targets"}{" "}
+              <SmolovSurplusToggle on={surplusOn} />
+            </span>
           )}
         </p>
 

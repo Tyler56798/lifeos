@@ -88,6 +88,33 @@ export function SmolovStart() {
   );
 }
 
+// Flips only the +400 kcal food surplus on/off; the program itself keeps running.
+export function SmolovSurplusToggle({ on }: { on: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const res = await fetch("/api/gym/smolov", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "surplus", on: !on }),
+          });
+          if (res.ok) router.refresh();
+        } finally {
+          setBusy(false);
+        }
+      }}
+      disabled={busy}
+      className="underline underline-offset-2 disabled:opacity-40"
+    >
+      {busy ? "…" : on ? "turn surplus off" : "turn surplus on"}
+    </button>
+  );
+}
+
 export function SmolovPanel({
   state,
   oneRm,
@@ -95,6 +122,7 @@ export function SmolovPanel({
   exerciseId,
   todaySets,
   sessionsDone,
+  surplusOn,
 }: {
   state: SmolovState;
   oneRm: number;
@@ -102,6 +130,7 @@ export function SmolovPanel({
   exerciseId: string;
   todaySets: GymSet[];
   sessionsDone: number;
+  surplusOn: boolean;
 }) {
   const router = useRouter();
   const [busySet, setBusySet] = useState<number | null>(null);
@@ -178,6 +207,15 @@ export function SmolovPanel({
           Exit mode ✕
         </button>
       </div>
+
+      {state.phase === "running" && (
+        <p className="mt-1 text-xs text-white/60">
+          Diet: +400 kcal surplus is {surplusOn ? "ON" : "OFF"} ·{" "}
+          <span className="text-white/80">
+            <SmolovSurplusToggle on={surplusOn} />
+          </span>
+        </p>
+      )}
 
       {state.phase === "running" && state.session && state.weight != null ? (
         <div className="mt-3 rounded-xl p-4" style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.15)" }}>
