@@ -16,20 +16,35 @@ export async function GET(request: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!accounts?.length) return NextResponse.json({ ok: true, accounts: 0 });
 
-  const userId = accounts[0].user_id;
   const { error: snapErr } = await admin.from("account_snapshots").insert(
     accounts.map((a) => ({ user_id: a.user_id, account_id: a.id, value: a.current_value }))
   );
   if (snapErr) return NextResponse.json({ error: snapErr.message }, { status: 500 });
 
-  const totals = netWorthTotals(accounts);
-  const { error: rollupErr } = await admin.from("net_worth_snapshots").insert({
-    user_id: userId,
-    total_assets: totals.totalAssets,
-    total_liabilities: totals.totalLiabilities,
-    net_worth: totals.netWorth,
+  // One rollup per user — the accounts table also holds the demo user's rows,
+  // and a combined total would pollute the owner's trend (2026-07 incident).
+  const byUser = new Map<string, typeof accounts>();
+  for (const a of accounts) {
+    const list = byUser.get(a.user_id) ?? [];
+    list.push(a);
+    byUser.set(a.user_id, list);
+  }
+  const rollups = [...byUser.entries()].map(([userId, rows]) => {
+    const totals = netWorthTotals(rows);
+    return {
+      user_id: userId,
+      total_assets: totals.totalAssets,
+      total_liabilities: totals.totalLiabilities,
+      net_worth: totals.netWorth,
+    };
   });
+  const { error: rollupErr } = await admin.from("net_worth_snapshots").insert(rollups);
   if (rollupErr) return NextResponse.json({ error: rollupErr.message }, { status: 500 });
 
-  return NextResponse.json({ ok: true, accounts: accounts.length, netWorth: totals.netWorth });
+  return NextResponse.json({
+    ok: true,
+    accounts: accounts.length,
+    users: rollups.length,
+    netWorths: rollups.map((r) => r.net_worth),
+  });
 }
