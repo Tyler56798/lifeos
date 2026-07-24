@@ -80,7 +80,7 @@ export default async function HomePage() {
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/70">
               Net worth
             </p>
-            <p className="priv mt-1 text-3xl font-semibold tabular-nums">{usd.format(totals.netWorth)}</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums">{usd.format(totals.netWorth)}</p>
             <p className="mt-1 text-xs text-white/60">Finance →</p>
           </Link>
           <Link

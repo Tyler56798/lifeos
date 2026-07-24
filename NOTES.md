@@ -327,6 +327,22 @@ supplement stack to seed when owner provides.
   (suppressHydrationWarning on <html> for the pre-paint attribute).
 - Charts already render randomized series. Blur is fully gone.
 
+## Demo/net-worth incident + privacy mode removed (2026-07-24)
+
+- **Incident:** daily-snapshot cron summed ALL users' accounts into one
+  net_worth_snapshots row written to the owner (single-user assumption from
+  Phase 1). First run after the class-demo seed (Jul 23) inflated owner NW by
+  the demo's ~$14k (assets +$33k, liabilities +$19k). Fix: cron now groups by
+  user_id and writes one rollup per user; owner's Jul 23/24 rows recomputed
+  from account_snapshots (attributed correctly all along): 64,761.58 /
+  64,464.98. Other crons audited — briefs/nags iterate push_subscriptions
+  users (demo has none), oura/plaid/loan key off owner-only rows. Clean.
+- **Privacy mode fully removed** (owner request — the demo account replaces
+  it): PrivacyToggle, PrivacyMasker, use-privacy.ts deleted; pre-paint
+  localStorage script + .priv CSS + dummy-chart rendering (NetWorthChart /
+  MonthlyBars) + all .priv classes stripped. The "View class demo" login
+  button and demo account are untouched and stay live.
+
 ## Feature-request sweep (2026-07-24)
 
 All three open feature_requests implemented and marked done:

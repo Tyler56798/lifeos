@@ -5,7 +5,6 @@ import { AppShell } from "@/components/app-shell";
 import { getShellData } from "@/lib/shell-data";
 import { PlaidLinkButton, SyncButton } from "@/components/plaid-link-button";
 import { ReceivableNotice } from "@/components/receivable-notice";
-import { PrivacyToggle } from "@/components/privacy-toggle";
 import { NetWorthChart, MonthlyBars } from "@/components/charts";
 import { netWorthTotals, isStale, usd, type Account } from "@/lib/finance";
 
@@ -279,9 +278,6 @@ export default async function FinancePage() {
           >
             +
           </span>
-          <span className="ml-1 -translate-y-0.5">
-            <PrivacyToggle />
-          </span>
         </h1>
         <p className="mt-2 text-xs font-semibold" style={{ color: INK }}>
           Net worth, budgets, and progress toward $100k
@@ -303,18 +299,18 @@ export default async function FinancePage() {
           <div className="grid gap-6 sm:grid-cols-[240px_1fr]">
             <div className="flex flex-col items-center justify-center text-center">
               <p className="text-[11px] font-semibold tracking-[0.2em]">✚ LIFEOS FINANCE</p>
-              <p className="mt-4 text-5xl font-semibold tabular-nums priv">{usd.format(totals.netWorth)}</p>
+              <p className="mt-4 text-5xl font-semibold tabular-nums">{usd.format(totals.netWorth)}</p>
               <p className="mt-2 text-[11px] font-semibold tracking-[0.2em] text-white/80">NET WORTH</p>
               <p className="mt-2 text-xs text-white/70">
-                <span className="priv">{usd.format(totals.totalAssets)}</span> assets ·{" "}
-                <span className="priv">{usd.format(totals.totalLiabilities)}</span> liabilities
+                <span>{usd.format(totals.totalAssets)}</span> assets ·{" "}
+                <span>{usd.format(totals.totalLiabilities)}</span> liabilities
               </p>
               {projection && (
                 <p
                   className="mt-2 text-sm font-medium"
                   style={{ color: projection.onTrack ? "#46c08a" : "#f0b06a" }}
                 >
-                  $100k projected <span className="priv">{projection.date}</span>
+                  $100k projected <span>{projection.date}</span>
                 </p>
               )}
             </div>
@@ -326,7 +322,7 @@ export default async function FinancePage() {
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-white/70">
                   Income this month
                 </p>
-                <p className="mt-1 text-2xl font-semibold tabular-nums priv">{usd.format(incomeMTD)}</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">{usd.format(incomeMTD)}</p>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/15">
                   <div
                     className="h-full rounded-full"
@@ -338,7 +334,7 @@ export default async function FinancePage() {
                 </div>
                 <p className="mt-1 text-xs text-white/60">
                   {Math.min(100, Math.round((incomeMTD / 10000) * 100))}% of{" "}
-                  <span className="priv">$10,000</span>
+                  <span>$10,000</span>
                 </p>
               </div>
               <div
@@ -348,7 +344,7 @@ export default async function FinancePage() {
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-white/70">
                   Expenses this month
                 </p>
-                <p className="mt-1 text-2xl font-semibold tabular-nums priv">{usd.format(expensesMTD)}</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">{usd.format(expensesMTD)}</p>
                 <p className="mt-1 text-xs text-white/60">budgeted categories</p>
               </div>
               <div
@@ -356,7 +352,7 @@ export default async function FinancePage() {
                 style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.18)" }}
               >
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-white/70">NW change</p>
-                <p className="mt-1 text-2xl font-semibold tabular-nums priv">
+                <p className="mt-1 text-2xl font-semibold tabular-nums">
                   {nwChangeMTD == null ? "—" : usd.format(nwChangeMTD)}
                 </p>
                 <p className="mt-1 text-xs text-white/60">this month</p>
@@ -377,16 +373,16 @@ export default async function FinancePage() {
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div className="rounded-xl p-5" style={{ border: `1px solid ${HAIRLINE}` }}>
               <p className="mb-3 text-sm font-semibold" style={{ color: INK }}>
-                Income by month · goal <span className="priv">$10k</span>
+                Income by month · goal <span>$10k</span>
               </p>
-              <div><MonthlyBars data={incomeBars} target={10000} valueLabel="Income" dummyRange={[300, 11500]} /></div>
+              <div><MonthlyBars data={incomeBars} target={10000} valueLabel="Income" /></div>
             </div>
             <div className="rounded-xl p-5" style={{ border: `1px solid ${HAIRLINE}` }}>
               <p className="mb-3 text-sm font-semibold" style={{ color: INK }}>
                 Net worth change by month
               </p>
               {nwChangeBars.length ? (
-                <div><MonthlyBars data={nwChangeBars} target={null} valueLabel="Change" dummyRange={[-2500, 7500]} /></div>
+                <div><MonthlyBars data={nwChangeBars} target={null} valueLabel="Change" /></div>
               ) : (
                 <p className="text-xs" style={{ color: SUB }}>
                   Needs two months of snapshots.
@@ -419,7 +415,7 @@ export default async function FinancePage() {
                       {r.name}
                     </p>
                     <span
-                      className="priv text-lg font-semibold tabular-nums"
+                      className="text-lg font-semibold tabular-nums"
                       style={{ color: r.direction === "out" ? "#c14444" : INK }}
                     >
                       {r.direction === "out" && r.value > 0 ? "−" : ""}
@@ -448,7 +444,7 @@ export default async function FinancePage() {
                           <span className="truncate" style={{ color: INK }}>
                             {t.merchant ?? t.name ?? "Unknown"}
                           </span>
-                          <span className="priv ml-auto shrink-0 tabular-nums" style={{ color: "#3c4043" }}>
+                          <span className="ml-auto shrink-0 tabular-nums" style={{ color: "#3c4043" }}>
                             {usd.format(t.owed)}
                           </span>
                         </li>
@@ -519,7 +515,7 @@ export default async function FinancePage() {
                       <div key={b.category} className="flex items-baseline justify-between text-sm">
                         <span style={{ color: INK }}>{b.category}</span>
                         <span style={{ color: SUB }}>
-                          <span className="priv">{usd.format(limit ?? 0)}</span>/mo{" "}
+                          <span>{usd.format(limit ?? 0)}</span>/mo{" "}
                           <span
                             className="rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide"
                             style={{ background: "#f1f2f3", color: SUB }}
@@ -535,7 +531,7 @@ export default async function FinancePage() {
                     return (
                       <div key={b.category} className="flex items-baseline justify-between text-sm">
                         <span style={{ color: INK }}>{b.category}</span>
-                        <span className="priv" style={{ color: spent > 0 ? "#3c4043" : "#b9bec3" }}>{usd.format(spent)}</span>
+                        <span style={{ color: spent > 0 ? "#3c4043" : "#b9bec3" }}>{usd.format(spent)}</span>
                       </div>
                     );
                   }
@@ -546,8 +542,8 @@ export default async function FinancePage() {
                       <div className="mb-1 flex items-baseline justify-between text-sm">
                         <span style={{ color: INK }}>{b.category}</span>
                         <span style={{ color: over ? "#d64848" : SUB }}>
-                          <span className="priv">{usd.format(spent)}</span> /{" "}
-                          <span className="priv">{usd.format(limit)}</span>
+                          <span>{usd.format(spent)}</span> /{" "}
+                          <span>{usd.format(limit)}</span>
                           {over && " — over"}
                         </span>
                       </div>
@@ -575,7 +571,7 @@ export default async function FinancePage() {
                       review →
                     </Link>
                   </span>
-                  <span className="priv" style={{ color: SUB }}>{usd.format(uncategorizedSpend)}</span>
+                  <span style={{ color: SUB }}>{usd.format(uncategorizedSpend)}</span>
                 </div>
               )}
               <div
@@ -584,11 +580,11 @@ export default async function FinancePage() {
               >
                 <span>Total spent this month</span>
                 <span className="tabular-nums">
-                  <span className="priv">{usd.format(expensesMTD)}</span>
+                  <span>{usd.format(expensesMTD)}</span>
                   {uncategorizedSpend > 0 && (
                     <span className="text-xs font-normal" style={{ color: SUB }}>
                       {" "}
-                      + <span className="priv">{usd.format(uncategorizedSpend)}</span> uncategorized
+                      + <span>{usd.format(uncategorizedSpend)}</span> uncategorized
                     </span>
                   )}
                 </span>
@@ -647,7 +643,7 @@ function AccountRow({ a, indent }: { a: Account; indent?: boolean }) {
           stale
         </span>
       )}
-      <span className="ml-auto shrink-0 text-right tabular-nums priv" style={{ color: "#3c4043" }}>
+      <span className="ml-auto shrink-0 text-right tabular-nums" style={{ color: "#3c4043" }}>
         {usd.format(Number(a.current_value))}
       </span>
     </li>
@@ -685,7 +681,7 @@ function AccountGroup({ title, accounts }: { title: string; accounts: Account[] 
                     ({flipping.length}) ▾
                   </span>
                 </span>
-                <span className="ml-auto shrink-0 tabular-nums priv" style={{ color: "#3c4043" }}>
+                <span className="ml-auto shrink-0 tabular-nums" style={{ color: "#3c4043" }}>
                   {usd.format(flippingTotal)}
                 </span>
               </summary>

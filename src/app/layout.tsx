@@ -45,18 +45,8 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${poppins.variable} ${geistMono.variable} h-full antialiased`}
-      // the pre-paint privacy script sets data-privacy before hydration
-      suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
-        {/* Pre-paint: restore privacy mode before anything renders so real
-            numbers never flash on load */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html:
-              "try{if(localStorage.getItem('lifeos-privacy')==='on')document.documentElement.dataset.privacy='on'}catch(e){}",
-          }}
-        />
         <ServiceWorkerRegistrar />
         {children}
       </body>

@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import {
   Bar,
   BarChart,
@@ -13,7 +12,6 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { usePrivacy } from "@/lib/use-privacy";
 
 // Palette validated against the #0a0a0a surface (dataviz six-checks):
 const SERIES = "#2a78d6"; // blue — data (light-surface step)
@@ -51,22 +49,6 @@ export function NetWorthChart({
   goalDate: string;
   projection: { date: string; onTrack: boolean } | null;
 }) {
-  // Privacy mode: same dates, believable random walk — regenerated on every
-  // toggle/load so nothing about the real curve or values can be inferred.
-  const privacy = usePrivacy();
-  const shown = useMemo(() => {
-    if (!privacy) return points;
-    // Believable demo curve: random start/end, gentle noise, always trending up
-    const start = 3000 + Math.random() * 12000;
-    const end = 45000 + Math.random() * 65000;
-    const n = Math.max(points.length - 1, 1);
-    return points.map((p, i) => {
-      const base = start + (end - start) * Math.pow(i / n, 1.35);
-      const noise = base * (Math.random() * 0.14 - 0.07);
-      return { date: p.date, netWorth: Math.round(base + noise) };
-    });
-  }, [privacy, points]);
-
   if (points.length < 2) {
     return (
       <p className="text-xs text-neutral-500">
@@ -79,7 +61,7 @@ export function NetWorthChart({
     <div>
       <div className="h-56 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={shown} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+          <LineChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
             <CartesianGrid stroke={GRID} strokeDasharray="0" vertical={false} />
             <XAxis
               dataKey="date"
@@ -126,7 +108,7 @@ export function NetWorthChart({
         {projection ? (
           <>
             At the current pace you reach {usd.format(goalValue)} around{" "}
-            <span className="priv text-neutral-200">{projection.date}</span> — deadline{" "}
+            <span className="text-neutral-200">{projection.date}</span> — deadline{" "}
             {goalDate} ·{" "}
             <span className={projection.onTrack ? "text-emerald-400" : "text-amber-400"}>
               {projection.onTrack ? "ahead of goal" : "behind goal"}
@@ -421,28 +403,18 @@ export function MonthlyBars({
   data,
   target,
   valueLabel,
-  dummyRange,
 }: {
   data: { month: string; value: number }[];
   target: number | null;
   valueLabel: string;
-  /** privacy mode replaces values with random draws from this range */
-  dummyRange?: [number, number];
 }) {
-  const privacy = usePrivacy();
-  const shown = useMemo(() => {
-    if (!privacy) return data;
-    const [lo, hi] = dummyRange ?? [0, 8000];
-    return data.map((d) => ({ month: d.month, value: Math.round(lo + Math.random() * (hi - lo)) }));
-  }, [privacy, data, dummyRange]);
-
   if (!data.length) {
     return <p className="text-xs text-neutral-500">No data yet.</p>;
   }
   return (
     <div className="h-44 w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={shown} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+        <BarChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
           <CartesianGrid stroke={GRID} vertical={false} />
           <XAxis
             dataKey="month"

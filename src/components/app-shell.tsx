@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ChatPanel } from "@/components/chat-panel";
 import { IconChat, IconBell, IconHome, IconPulse, IconFinance, LogoMark } from "@/components/icons";
-import { PrivacyMasker } from "@/components/privacy-masker";
 import { PushToggle } from "@/components/push-toggle";
 
 const INK = "#17181a";
@@ -66,7 +65,6 @@ export function AppShell({
 
   return (
     <div className="flex min-h-dvh" style={{ background: "#fff", color: INK }}>
-      <PrivacyMasker />
       {/* -------- Sidebar -------- */}
       <aside
         className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col gap-1 px-4 py-5 sm:flex"
