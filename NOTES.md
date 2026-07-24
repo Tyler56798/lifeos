@@ -327,6 +327,35 @@ supplement stack to seed when owner provides.
   (suppressHydrationWarning on <html> for the pre-paint attribute).
 - Charts already render randomized series. Blur is fully gone.
 
+## Feature-request sweep (2026-07-24)
+
+All three open feature_requests implemented and marked done:
+
+- **DEXA trend line fixed.** Root causes: (1) estimate formula was
+  (scale weight − DEXA lean)/weight — counted bone (~6 lb) + scale-vs-DEXA
+  offset as fat, reading ~25.7% vs the real 15.7%; (2) duplicate Jul-21
+  weigh-in (162.2 garble superseded by 176.7 logged next day) spiked the line.
+  Now: weight rows dedupe per date (latest created_at wins — a re-log is a
+  correction); estimate anchors to the latest prior scan's bf% with the
+  nearest weigh-in as scale baseline, weight change counted as fat change
+  (continuous at the anchor). Health page now renders the BodyFatChart
+  (amber solid = verified scans, dashed blue = estimate) that existed in
+  charts.tsx but was never wired in. fmtDayY adds year to non-current-year
+  chart labels (DEXA series spans 2025-26). Verified in-browser via demo
+  (2 demo dexa scans seeded to exercise the chart) + numerically vs prod data.
+- **Smolov surplus toggle.** smolov user_setting gains surplus_off;
+  smolovSurplusActive(settings, date) in lib/gym.ts = active only while
+  phase==='running' AND not manually disabled (also fixes latent bug: briefs
+  applied +400 even after program end). Toggle UI on Food banner + Smolov
+  panel (POST /api/gym/smolov {action:'surplus', on}); chat tool
+  set_smolov_surplus ("turn off the smolov surplus"). Exiting the program
+  entirely was already possible (Exit mode ✕).
+- **Persistent chat memory.** /api/chat replays the last 30 chat_messages
+  rows (fetched before inserting the new message, leading assistant turns
+  dropped, 4k chars/message cap) into the Claude call; system prompt tells
+  the model the history is cross-session. History was always stored — it
+  just was never sent.
+
 ## Class demo account (2026-07-22)
 
 - "View class demo" button on /login → GET /api/demo signs into the shared

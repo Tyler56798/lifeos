@@ -228,8 +228,8 @@ const tools: Anthropic.Tool[] = [
       "Change the daily macro targets the Food bars fill toward: 'set my calorie goal to 3000', " +
       "'bump protein to 180', 'carbs 350, fat 80'. Only the named macros change; the rest keep " +
       "their current values (protein defaults to 1 g per lb bodyweight, calories 2800, carbs " +
-      "300 g, fat 90 g). The Smolov surplus (+400 kcal) stacks on top while that mode runs. " +
-      "reset=true returns everything to defaults.",
+      "300 g, fat 90 g). The Smolov surplus (+400 kcal) stacks on top while that mode runs " +
+      "(toggle it with set_smolov_surplus). reset=true returns everything to defaults.",
     input_schema: {
       type: "object",
       properties: {
@@ -240,6 +240,20 @@ const tools: Anthropic.Tool[] = [
         reset: { type: "boolean", description: "true → clear all overrides back to defaults" },
       },
       required: [],
+    },
+  },
+  {
+    name: "set_smolov_surplus",
+    description:
+      "Turn the Smolov +400 kcal food surplus on or off WITHOUT exiting the program " +
+      "('turn off the smolov surplus', 'stop the extra calories'). Only works while " +
+      "Smolov mode is active.",
+    input_schema: {
+      type: "object",
+      properties: {
+        on: { type: "boolean", description: "true = surplus applies, false = maintenance targets" },
+      },
+      required: ["on"],
     },
   },
   {
@@ -653,6 +667,28 @@ async function runTool(
     return JSON.stringify({ ok: true, targets: next });
   }
 
+  if (name === "set_smolov_surplus") {
+    const on = input.on === true;
+    const { data: row } = await admin
+      .from("user_settings")
+      .select("value")
+      .eq("user_id", userId)
+      .eq("key", "smolov")
+      .maybeSingle();
+    if (!row?.value) return JSON.stringify({ error: "Smolov mode is not active" });
+    const { error } = await admin
+      .from("user_settings")
+      .update({ value: { ...(row.value as object), surplus_off: !on } })
+      .eq("user_id", userId)
+      .eq("key", "smolov");
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({
+      ok: true,
+      surplus_on: on,
+      note: on ? "+400 kcal target restored" : "Food targets back to maintenance; program continues",
+    });
+  }
+
   if (name === "log_daily") {
     const date = dateOr(input.date);
     const { data: existing } = await admin
@@ -965,6 +1001,27 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
+
+  // Persistent memory: replay the recent transcript into the Claude call so
+  // the assistant remembers prior sessions. Fetched BEFORE inserting the new
+  // message so it doesn't appear twice.
+  const HISTORY_MESSAGES = 30;
+  const { data: historyRows } = await admin
+    .from("chat_messages")
+    .select("role, content")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(HISTORY_MESSAGES);
+  const history: Anthropic.MessageParam[] = (historyRows ?? [])
+    .reverse()
+    .filter((m) => (m.role === "user" || m.role === "assistant") && String(m.content ?? "").trim())
+    .map((m) => ({
+      role: m.role as "user" | "assistant",
+      content: String(m.content).slice(0, 4000),
+    }));
+  // The API requires the conversation to open with a user turn.
+  while (history.length && history[0].role === "assistant") history.shift();
+
   await admin.from("chat_messages").insert({ user_id: user.id, role: "user", content: message });
 
   const { data: accounts } = await admin
@@ -1036,6 +1093,7 @@ ${stackLines || "(none)"}
 Water: ${waterLine}
 
 Rules:
+- The conversation above is the owner's recent chat history (persisted across sessions) — use it for context and follow-ups ("log the same as yesterday", "what did I say about X").
 - Voice dictation garbles words; interpret generously against the account and task names above.
 - Only manual accounts can be updated by voice. Plaid/formula/KBB accounts update themselves (offer sync_plaid_accounts to refresh them).
 - Income (allowance, flipping sales, business income) goes through log_income. Spending is never negative income; investment losses are neither income nor expense.
@@ -1045,7 +1103,7 @@ Rules:
 - Health logging is live: weight/BP/resting HR (log_health_metric), workouts (log_workout).
 - Daily log: any mention of drinking ("had drinks at the wedding", "stayed sober") → log_daily for the night it happened. It feeds the correlation charts on Health Data.
 - Lifting: "bench 185 for 8" mid-workout → log_lift (one call per set). Confirm with sets done vs target and whether they beat last session ("set 2/4 logged — last time was 185×7, that's a beat"). Dumbbell shorthand "the 70s" = 70 lb. log_workout is only for cardio or gym visits outside the routine.
-- Macro goals: "set my calories to 3000" / "protein goal 180" → set_macro_targets (partial updates fine; reset=true restores defaults).
+- Macro goals: "set my calories to 3000" / "protein goal 180" → set_macro_targets (partial updates fine; reset=true restores defaults). "Turn off the smolov surplus / extra calories" → set_smolov_surplus.
 - Food: when the user describes what they ate ("300g potatoes and 2 eggs"), use log_food and estimate macros + micronutrients yourself. Only use log_macros when they state macro totals directly. Confirm food logs briefly with your macro estimate ("logged — ~52p/64c/12f, 580 cal").
 - Supplements: "took X" → log_supplement_intake per compound. Match generously against the stack above ("my peptide"/"MK" = Ibutamoren).
 - Water: "finished a bottle"/"killed my water" → log_water. Mention remaining bottles to hit the goal. If bottle size or goal is NOT SET and the user mentions water, ask for it once and save with set_water_bottle / set_water_goal.
@@ -1053,7 +1111,7 @@ Rules:
 - If the request needs a capability that doesn't exist yet, say so and offer to file it as a feature request.`;
 
   const anthropic = new Anthropic();
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: message }];
+  const messages: Anthropic.MessageParam[] = [...history, { role: "user", content: message }];
   let reply = "";
 
   try {
