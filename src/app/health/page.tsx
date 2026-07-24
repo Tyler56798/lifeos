@@ -16,6 +16,7 @@ import {
   type RowStatus,
 } from "@/components/health-ui";
 import { LightTrend } from "@/components/light-trend";
+import { BodyFatChart } from "@/components/charts";
 import { BpTrend, type BpPoint } from "@/components/bp-trend";
 import { CorrelationChart, type CorrelationPoint } from "@/components/correlation-chart";
 
@@ -24,6 +25,15 @@ export const metadata = { title: "Health Data — LifeOS" };
 
 function fmtDay(d: string) {
   return new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+// Like fmtDay but keeps the year on non-current-year dates — the DEXA series
+// spans multiple years, and "May 16" vs "May 7" a year apart is unreadable.
+function fmtDayY(d: string) {
+  const dt = new Date(d + "T12:00:00");
+  const base = dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return dt.getFullYear() === new Date().getFullYear()
+    ? base
+    : `${base} '${String(dt.getFullYear()).slice(2)}`;
 }
 function fmtLong(d: string) {
   return new Date(d + "T12:00:00").toLocaleDateString("en-US", {
@@ -78,7 +88,7 @@ export default async function HealthPage() {
     { data: recentWorkouts },
     { data: dailyLogs },
   ] = await Promise.all([
-    supabase.from("health_metrics").select("date, value").eq("type", "weight").order("date").limit(730),
+    supabase.from("health_metrics").select("date, value, created_at").eq("type", "weight").order("date").order("created_at").limit(730),
     supabase.from("health_metrics").select("type, value, unit, date").order("date", { ascending: false }).limit(40),
     supabase
       .from("health_metrics")
@@ -95,7 +105,11 @@ export default async function HealthPage() {
   ]);
 
   // ---------- Vitals ----------
-  const weightRows = (weights ?? []).map((w) => ({ date: String(w.date), value: Number(w.value) }));
+  // One weigh-in per day: rows arrive date-then-created_at ordered, so a
+  // re-log (correction) supersedes the earlier value for that date.
+  const weightByDate = new Map<string, number>();
+  for (const w of weights ?? []) weightByDate.set(String(w.date), Number(w.value));
+  const weightRows = [...weightByDate.entries()].map(([date, value]) => ({ date, value }));
   const latestWeight = weightRows[weightRows.length - 1] ?? null;
   const weightAgo = weightRows.filter(
     (w) => new Date(w.date).getTime() < Date.now() - 30 * 86400000
@@ -232,19 +246,43 @@ export default async function HealthPage() {
   // ---------- DEXA ----------
   const dexaList = (dexas ?? []).filter((d) => d.date && d.body_fat_pct != null);
   const latestDexa = dexaList[dexaList.length - 1];
-  const bfEstimates: { date: string; value: number; note: string | null }[] = [];
-  if (latestDexa?.lean_mass_lb) {
+  // Estimate between scans: anchor each weigh-in to the latest prior scan,
+  // take the weigh-in nearest that scan as the scale baseline, and count
+  // weight change since the baseline as fat change. This pins the line to the
+  // DEXA percentage itself — the old scale-weight-minus-DEXA-lean formula
+  // counted bone and the scale-vs-DEXA offset as fat and read ~10 pts high.
+  type BfPoint = { date: string; estimate: number | null; verified: number | null; note: string | null };
+  const bfPoints: BfPoint[] = [];
+  if (dexaList.length) {
+    const anchors = dexaList.map((d) => {
+      let w0: { date: string; value: number } | null = null;
+      let gap = Infinity;
+      for (const w of weightRows) {
+        const g = Math.abs(new Date(w.date).getTime() - new Date(String(d.date)).getTime());
+        if (g < gap) { gap = g; w0 = w; }
+      }
+      return { date: String(d.date), bf: Number(d.body_fat_pct), note: d.note ?? null, w0 };
+    });
+    const bridged = new Set<string>();
     for (const w of weightRows) {
-      const anchor = [...dexaList].reverse().find((d) => String(d.date) <= w.date);
-      if (!anchor?.lean_mass_lb) continue;
-      const exact = dexaList.find((d) => String(d.date) === w.date);
-      bfEstimates.push({
-        date: fmtDay(w.date),
-        value: Number((((w.value - Number(anchor.lean_mass_lb)) / w.value) * 100).toFixed(1)),
-        note: exact?.note ?? null,
-      });
+      if (anchors.some((a) => a.date === w.date)) continue;
+      const a = [...anchors].reverse().find((x) => x.date <= w.date) ?? anchors[0];
+      if (!a.w0) continue;
+      const fat0 = (a.w0.value * a.bf) / 100;
+      const est = ((fat0 + (w.value - a.w0.value)) / w.value) * 100;
+      bfPoints.push({ date: w.date, estimate: Number(est.toFixed(1)), verified: null, note: null });
+      bridged.add(a.date);
     }
+    for (const a of anchors) {
+      // dashed line continues out of a scan only where weigh-ins follow it
+      bfPoints.push({ date: a.date, estimate: bridged.has(a.date) ? a.bf : null, verified: a.bf, note: a.note });
+    }
+    bfPoints.sort((x, y) => x.date.localeCompare(y.date));
   }
+  const bfChart = bfPoints.map((p) => ({ ...p, date: fmtDayY(p.date) }));
+  const bfSpark = bfPoints
+    .map((p) => p.estimate ?? p.verified)
+    .filter((v): v is number => v != null);
 
   const shell = await getShellData(supabase);
 
@@ -653,7 +691,7 @@ export default async function HealthPage() {
                 status="normal"
                 range={{ min: 8, max: 20, value: Number(latestDexa.body_fat_pct) }}
                 rangeText="8 – 20 %"
-                spark={bfEstimates.slice(-20).map((p) => p.value)}
+                spark={bfSpark.slice(-20)}
               >
                 <ExpandDetail
                   status="normal"
@@ -664,9 +702,9 @@ export default async function HealthPage() {
                   description={
                     latestDexa.note
                       ? `Scan note: ${latestDexa.note}`
-                      : "Estimated daily from weigh-ins between scans (lean mass held constant)."
+                      : "Amber dots = DEXA verified. Dashed line = daily estimate from weigh-ins (weight change counted as fat change)."
                   }
-                  trend={bfEstimates.length >= 2 ? <LightTrend data={bfEstimates} label="Body fat" unit="%" /> : null}
+                  trend={bfChart.length >= 2 ? <BodyFatChart points={bfChart} /> : null}
                 />
               </MetricRow>
               {latestDexa.lean_mass_lb != null && (
@@ -688,7 +726,7 @@ export default async function HealthPage() {
                       dexaList.length >= 2 ? (
                         <LightTrend
                           data={dexaList.map((d) => ({
-                            date: fmtDay(String(d.date)),
+                            date: fmtDayY(String(d.date)),
                             value: Number(d.lean_mass_lb ?? 0),
                             note: d.note ?? null,
                           }))}
@@ -719,7 +757,7 @@ export default async function HealthPage() {
                       dexaList.length >= 2 ? (
                         <LightTrend
                           data={dexaList.map((d) => ({
-                            date: fmtDay(String(d.date)),
+                            date: fmtDayY(String(d.date)),
                             value: Number(d.fat_mass_lb ?? 0),
                             note: d.note ?? null,
                           }))}
