@@ -221,8 +221,16 @@ export default async function FinancePage() {
   // Receivables (parents, friends): itemized breakdown + pending confirmations
   type RecvMeta = {
     applied?: string[];
-    pending_clear?: { tx_id: string; amount: number; date: string; label: string };
+    pending_clear?: {
+      tx_id: string;
+      amount: number;
+      date: string;
+      label: string;
+      person?: string;
+      portion?: number;
+    };
   };
+  type Alloc = { name: string; amount: number; settled?: boolean };
   const buildIouSection = async (name: string) => {
     const account = (accounts ?? []).find((a) => a.name === name);
     if (!account) return null;
@@ -232,20 +240,39 @@ export default async function FinancePage() {
     const { data: items } = appliedIds.length
       ? await supabase
           .from("transactions")
-          .select("id, date, merchant, name, amount, my_share")
+          .select("id, date, merchant, name, amount, my_share, split_allocations")
           .in("plaid_transaction_id", appliedIds)
           .order("date", { ascending: false })
       : { data: [] };
+    // Per item, the amount actually owed: unsettled named allocations when the
+    // split was itemized by person; else full amount, or the others' portion
+    // when the transaction was split evenly (|amount| − |my_share|).
+    const withOwed = (items ?? []).map((t) => {
+      const allocs = ((t.split_allocations ?? null) as Alloc[] | null)?.filter((a) => !a.settled);
+      return {
+        ...t,
+        owed: allocs?.length
+          ? allocs.reduce((s, a) => s + Number(a.amount), 0)
+          : Math.abs(Number(t.amount)) - Math.abs(Number(t.my_share ?? 0)),
+        people: allocs?.map((a) => a.name) ?? [],
+      };
+    });
+    // Per-person subtotals across the tab; unnamed portions group as "unnamed".
+    const byPerson = new Map<string, number>();
+    for (const t of withOwed) {
+      const allocs = ((t.split_allocations ?? null) as Alloc[] | null)?.filter((a) => !a.settled);
+      if (allocs?.length) {
+        for (const a of allocs) byPerson.set(a.name, (byPerson.get(a.name) ?? 0) + Number(a.amount));
+      } else if (t.owed > 0) {
+        byPerson.set("unnamed", (byPerson.get("unnamed") ?? 0) + t.owed);
+      }
+    }
     return {
       name,
       value: Number(account.current_value),
       meta,
-      // Per item, the amount actually owed: full amount, or the others'
-      // portion when the transaction was split (|amount| − |my_share|).
-      items: (items ?? []).map((t) => ({
-        ...t,
-        owed: Math.abs(Number(t.amount)) - Math.abs(Number(t.my_share ?? 0)),
-      })),
+      items: withOwed,
+      people: [...byPerson.entries()].sort((a, b) => b[1] - a[1]),
     };
   };
   const receivableSections = (
@@ -428,12 +455,27 @@ export default async function FinancePage() {
                         amount={r.meta.pending_clear.amount}
                         label={r.meta.pending_clear.label}
                         date={r.meta.pending_clear.date}
-                        owed={r.value}
+                        owed={r.meta.pending_clear.portion ?? r.value}
                         account={r.name}
                         direction={r.direction}
+                        person={r.meta.pending_clear.person}
                       />
                     </div>
                   )}
+                  {"people" in r &&
+                    r.people.filter(([p]) => p !== "unnamed").length > 0 && (
+                      <div className="mb-3 flex flex-wrap gap-1.5">
+                        {r.people.map(([p, total]) => (
+                          <span
+                            key={p}
+                            className="rounded-full px-2 py-0.5 text-xs tabular-nums"
+                            style={{ background: "#f1f2f3", color: p === "unnamed" ? SUB : INK }}
+                          >
+                            {p === "unnamed" ? "unassigned" : p} · {usd.format(total)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   {r.items.length ? (
                     <ul className="space-y-1.5">
                       {r.items.map((t) => (
@@ -443,6 +485,11 @@ export default async function FinancePage() {
                           </span>
                           <span className="truncate" style={{ color: INK }}>
                             {t.merchant ?? t.name ?? "Unknown"}
+                            {t.people.length > 0 && (
+                              <span className="ml-1.5 text-xs" style={{ color: SUB }}>
+                                {t.people.join(", ")}
+                              </span>
+                            )}
                           </span>
                           <span className="ml-auto shrink-0 tabular-nums" style={{ color: "#3c4043" }}>
                             {usd.format(t.owed)}
@@ -629,11 +676,35 @@ function FinCategory({
 
 function AccountRow({ a, indent }: { a: Account; indent?: boolean }) {
   const label = a.display_name ?? a.name;
+  // Earmark accounts show where they are in the cycle: money waiting to be
+  // pulled, or when the matching withdrawal (rent check) actually cleared.
+  const meta = (a.metadata ?? {}) as {
+    auto_clear?: unknown;
+    cleared_at?: string;
+    cleared_history?: { cleared_at: string }[];
+  };
+  const lastCleared =
+    meta.cleared_at ?? meta.cleared_history?.[meta.cleared_history.length - 1]?.cleared_at;
+  const earmarkBadge = !meta.auto_clear
+    ? null
+    : Number(a.current_value) > 0
+      ? "waiting to be pulled"
+      : lastCleared && Date.now() - new Date(lastCleared).getTime() < 45 * 86400000
+        ? `pulled ${new Date(lastCleared).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+        : null;
   return (
     <li className={`flex items-baseline gap-2 text-sm ${indent ? "pl-4" : ""}`}>
       <span className="min-w-0 flex-1 truncate" style={{ color: indent ? SUB : INK }}>
         {indent ? label.replace(/^Flipping:\s*/, "") : label}
       </span>
+      {earmarkBadge && (
+        <span
+          className="shrink-0 rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide"
+          style={{ background: "#eef3f5", color: "#3a7d91" }}
+        >
+          {earmarkBadge}
+        </span>
+      )}
       {isStale(a) && (
         <span
           title={`Not updated since ${new Date(a.last_updated).toLocaleDateString()}`}

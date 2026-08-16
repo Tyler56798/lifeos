@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 
 type Tx = {
@@ -16,7 +16,113 @@ type Tx = {
   refund_status: "pending" | "refunded" | null;
   account_name: string | null;
   my_share?: number | null;
+  split_allocations?: { name: string; amount: number; settled?: boolean }[] | null;
 };
+
+type AllocDraft = { name: string; amount: string };
+
+function parseAllocs(rows: AllocDraft[]): { name: string; amount: number }[] | null {
+  const parsed = rows
+    .map((r) => ({ name: r.name.trim(), amount: Number(r.amount) }))
+    .filter((r) => r.name || r.amount > 0);
+  if (!parsed.length) return null;
+  if (parsed.some((r) => !r.name || !Number.isFinite(r.amount) || r.amount <= 0)) return null;
+  return parsed;
+}
+
+// Per-person split editor. Keeps its own draft state (top-level component, so
+// typing never remounts the inputs); mirrors drafts up via onChange (quick
+// review — a category tap completes the split) or completes itself via onSave
+// (row mode, where the category is already chosen).
+function AllocEditor({
+  amount,
+  initial,
+  saving,
+  knownPeople,
+  onChange,
+  onSave,
+}: {
+  amount: number;
+  initial: AllocDraft[];
+  saving?: boolean;
+  knownPeople: string[];
+  onChange?: (rows: AllocDraft[]) => void;
+  onSave?: (allocs: { name: string; amount: number }[]) => void;
+}) {
+  const [drafts, setDrafts] = useState<AllocDraft[]>(initial);
+  const listId = useId();
+  const update = (next: AllocDraft[]) => {
+    setDrafts(next);
+    onChange?.(next);
+  };
+  const parsed = parseAllocs(drafts);
+  const total = parsed?.reduce((s, a) => s + a.amount, 0) ?? 0;
+  const abs = Math.abs(amount);
+  const valid = parsed !== null && total > 0 && total <= abs;
+  const usdFmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+  return (
+    <div className="w-full space-y-1.5 rounded-lg border border-[#e9e9e9] bg-[#fafafa] p-2">
+      <datalist id={listId}>
+        {knownPeople.map((p) => (
+          <option key={p} value={p} />
+        ))}
+      </datalist>
+      {drafts.map((row, i) => (
+        <div key={i} className="flex items-center gap-1.5">
+          <input
+            type="text"
+            list={listId}
+            placeholder="Who owes you"
+            value={row.name}
+            onChange={(e) => update(drafts.map((r, j) => (j === i ? { ...r, name: e.target.value } : r)))}
+            className="w-36 rounded-md border border-[#d9d9d9] bg-white px-2 py-1 text-xs"
+          />
+          <span className="text-xs text-[#6b7075]">$</span>
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            placeholder="0.00"
+            value={row.amount}
+            onChange={(e) => update(drafts.map((r, j) => (j === i ? { ...r, amount: e.target.value } : r)))}
+            className="w-20 rounded-md border border-[#d9d9d9] bg-white px-2 py-1 text-xs tabular-nums"
+          />
+          {drafts.length > 1 && (
+            <button
+              onClick={() => update(drafts.filter((_, j) => j !== i))}
+              className="px-1 text-xs text-[#9aa0a6] hover:text-[#17181a]"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={() => update([...drafts, { name: "", amount: "" }])}
+          className="rounded-md border border-[#d9d9d9] px-2 py-1 text-xs text-[#3c4043] hover:border-[#9aa0a6]"
+        >
+          + person
+        </button>
+        <span className="text-xs text-[#6b7075]">
+          {total > abs
+            ? `over by ${usdFmt.format(total - abs)}`
+            : `they owe ${usdFmt.format(total)} · your share ${usdFmt.format(abs - total)}`}
+        </span>
+        {onSave && (
+          <button
+            onClick={() => parsed && onSave(parsed)}
+            disabled={!valid || saving}
+            className="ml-auto rounded-md bg-[#ee5f33] px-2.5 py-1 text-xs font-medium text-white hover:opacity-90 disabled:opacity-40"
+          >
+            Save split
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const NONE = "__none__";
@@ -36,16 +142,20 @@ export function TransactionList({
   transactions,
   categories,
   flippingAccounts = [],
+  knownPeople = [],
 }: {
   transactions: Tx[];
   categories: Category[];
   flippingAccounts?: { id: string; name: string; value: number }[];
+  knownPeople?: string[];
 }) {
   const router = useRouter();
   const [rows, setRows] = useState(transactions);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [splitWays, setSplitWays] = useState<number | null>(null);
+  const [splitAllocs, setSplitAllocs] = useState<AllocDraft[] | null>(null);
   const [rowSplitId, setRowSplitId] = useState<string | null>(null);
+  const [rowAllocs, setRowAllocs] = useState<AllocDraft[] | null>(null);
   const [soldPrompt, setSoldPrompt] = useState(false);
   const [soldItems, setSoldItems] = useState(flippingAccounts);
 
@@ -213,6 +323,11 @@ export function TransactionList({
           <span className="flex items-center gap-1.5">
             <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-sky-700">
               split · yours {usd.format(Math.abs(t.my_share))}
+              {t.split_allocations?.length
+                ? ` · ${t.split_allocations
+                    .map((a) => `${a.name} $${Number(a.amount).toFixed(2)}${a.settled ? " ✓" : ""}`)
+                    .join(", ")}`
+                : ""}
             </span>
             <button
               onClick={() => save(t.id, t.budget_category)}
@@ -225,19 +340,34 @@ export function TransactionList({
           </span>
         ) : rowSplitId === t.id ? (
           <span className="flex items-center gap-1">
-            <span className="text-xs text-[#6b7075]">ways:</span>
-            {[2, 3, 4, 5].map((n) => (
-              <button
-                key={n}
-                onClick={() => saveSplit(t.id, n, t.budget_category)}
-                disabled={savingId === t.id}
-                className="rounded-md border border-[#d9d9d9] px-2 py-1 text-xs text-[#3c4043] hover:border-[#9aa0a6] disabled:opacity-40"
-              >
-                {n}
-              </button>
-            ))}
+            {!rowAllocs && (
+              <>
+                <span className="text-xs text-[#6b7075]">ways:</span>
+                {[2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => saveSplit(t.id, { ways: n }, t.budget_category)}
+                    disabled={savingId === t.id}
+                    className="rounded-md border border-[#d9d9d9] px-2 py-1 text-xs text-[#3c4043] hover:border-[#9aa0a6] disabled:opacity-40"
+                  >
+                    {n}
+                  </button>
+                ))}
+                {t.amount > 0 && (
+                  <button
+                    onClick={() => setRowAllocs([{ name: "", amount: "" }])}
+                    className="rounded-md border border-[#d9d9d9] px-2 py-1 text-xs text-[#3c4043] hover:border-[#9aa0a6]"
+                  >
+                    by name…
+                  </button>
+                )}
+              </>
+            )}
             <button
-              onClick={() => setRowSplitId(null)}
+              onClick={() => {
+                setRowSplitId(null);
+                setRowAllocs(null);
+              }}
               className="px-1 text-xs text-[#9aa0a6] hover:text-[#17181a]"
             >
               ✕
@@ -257,6 +387,15 @@ export function TransactionList({
             ⑂ Split
           </button>
         )}
+        {rowSplitId === t.id && rowAllocs && t.amount > 0 && (
+          <AllocEditor
+            amount={t.amount}
+            initial={rowAllocs}
+            saving={savingId === t.id}
+            knownPeople={knownPeople}
+            onSave={(allocs) => saveSplit(t.id, { allocations: allocs }, t.budget_category)}
+          />
+        )}
       </li>
     );
   }
@@ -267,13 +406,17 @@ export function TransactionList({
   const done = total - unreviewed.length;
   const groups = groupCategories(categories);
 
-  async function saveSplit(id: string, ways: number, category: string | null) {
+  async function saveSplit(
+    id: string,
+    opts: { ways?: number; allocations?: { name: string; amount: number }[] },
+    category: string | null
+  ) {
     setSavingId(id);
     try {
       const res = await fetch("/api/transactions/split", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, ways, budget_category: category }),
+        body: JSON.stringify({ id, ...opts, budget_category: category }),
       });
       if (res.ok) {
         const tx = rows.find((t) => t.id === id);
@@ -281,19 +424,26 @@ export function TransactionList({
           setSoldPrompt(true);
         }
         setRows((r) =>
-          r.map((t) =>
-            t.id === id
-              ? {
-                  ...t,
-                  budget_category: category,
-                  reviewed: true,
-                  my_share: Number((t.amount / ways).toFixed(2)),
-                }
-              : t
-          )
+          r.map((t) => {
+            if (t.id !== id) return t;
+            const allocTotal = opts.allocations?.reduce((s, a) => s + a.amount, 0);
+            return {
+              ...t,
+              budget_category: category,
+              reviewed: true,
+              my_share:
+                allocTotal != null
+                  ? Number((t.amount - allocTotal).toFixed(2))
+                  : Number((t.amount / (opts.ways ?? 2)).toFixed(2)),
+              split_allocations:
+                opts.allocations?.map((a) => ({ ...a, settled: false })) ?? null,
+            };
+          })
         );
         setSplitWays(null);
+        setSplitAllocs(null);
         setRowSplitId(null);
+        setRowAllocs(null);
         router.refresh();
       }
     } finally {
@@ -304,9 +454,21 @@ export function TransactionList({
   function CategoryButton({ c, accent }: { c: string; accent?: "income" }) {
     if (!current) return null;
     const selected = current.budget_category === c;
+    const parsedAllocs = splitAllocs ? parseAllocs(splitAllocs) : null;
+    const allocs =
+      parsedAllocs &&
+      parsedAllocs.reduce((s, a) => s + a.amount, 0) <= Math.abs(current.amount)
+        ? parsedAllocs
+        : null;
     return (
       <button
-        onClick={() => (splitWays ? saveSplit(current.id, splitWays, c) : save(current.id, c))}
+        onClick={() =>
+          allocs
+            ? saveSplit(current.id, { allocations: allocs }, c)
+            : splitWays
+              ? saveSplit(current.id, { ways: splitWays }, c)
+              : save(current.id, c)
+        }
         disabled={savingId === current.id}
         className={`rounded-lg px-3 py-2 text-sm transition-colors disabled:opacity-40 ${
           selected
@@ -417,7 +579,10 @@ export function TransactionList({
             {[2, 3, 4, 5].map((n) => (
               <button
                 key={n}
-                onClick={() => setSplitWays(splitWays === n ? null : n)}
+                onClick={() => {
+                  setSplitWays(splitWays === n ? null : n);
+                  setSplitAllocs(null);
+                }}
                 className={`rounded-md px-2.5 py-1 text-xs ${
                   splitWays === n
                     ? "bg-[#17181a] font-medium text-white"
@@ -427,9 +592,27 @@ export function TransactionList({
                 {n}
               </button>
             ))}
+            {current.amount > 0 && (
+              <button
+                onClick={() => {
+                  setSplitAllocs(splitAllocs ? null : [{ name: "", amount: "" }]);
+                  setSplitWays(null);
+                }}
+                className={`rounded-md px-2.5 py-1 text-xs ${
+                  splitAllocs
+                    ? "bg-[#17181a] font-medium text-white"
+                    : "border border-[#d9d9d9] text-[#3c4043] hover:border-[#9aa0a6]"
+                }`}
+              >
+                by name…
+              </button>
+            )}
             <span className="text-xs text-[#6b7075]">
               {(() => {
                 const abs = Math.abs(current.amount);
+                if (splitAllocs) {
+                  return "name each person and their share, then tap a category for your share";
+                }
                 if (!splitWays) {
                   return current.amount < 0
                     ? "people — shared income (couch sale etc.), then tap a category"
@@ -442,6 +625,15 @@ export function TransactionList({
                   : `people — your share $${mine}, friends owe $${rest} → now tap a category for your share`;
               })()}
             </span>
+            {splitAllocs && (
+              <AllocEditor
+                key={current.id}
+                amount={current.amount}
+                initial={splitAllocs}
+                knownPeople={knownPeople}
+                onChange={setSplitAllocs}
+              />
+            )}
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button

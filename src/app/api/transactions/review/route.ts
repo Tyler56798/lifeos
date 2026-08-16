@@ -24,14 +24,14 @@ export async function POST(request: Request) {
   // Fetch pre-update state (splits need the old my_share for receivable math)
   const { data: before } = await admin
     .from("transactions")
-    .select("my_share")
+    .select("my_share, split_allocations")
     .eq("user_id", user.id)
     .eq("id", id)
     .single();
   const { data: tx, error } = await admin
     .from("transactions")
     // A plain recategorization dissolves any prior split
-    .update({ budget_category: category, reviewed: true, my_share: null })
+    .update({ budget_category: category, reviewed: true, my_share: null, split_allocations: null })
     .eq("user_id", user.id)
     .eq("id", id)
     .select("plaid_transaction_id, merchant, name, amount, date")
@@ -40,9 +40,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error?.message ?? "not found" }, { status: 500 });
   }
 
-  // Learn the merchant → category rule so future syncs categorize automatically
+  // Learn the merchant → category rule so future syncs categorize automatically.
+  // IOU categories are one-off decisions, never rules: a rule hit at sync time
+  // marks the transaction reviewed WITHOUT the receivable/payable side effects,
+  // so a "walmart → Friends owe me" rule would silently drop future Walmart
+  // charges from both the budget and the tab.
+  const { RECEIVABLES, PAYABLES } = await import("@/lib/plaid");
+  const iouCategories = new Set(
+    [
+      ...RECEIVABLES.flatMap((r) => [r.chargeCategory, r.repayCategory]),
+      ...PAYABLES.map((p) => p.repayCategory),
+    ]
+  );
   const matcher = (tx.merchant ?? tx.name ?? "").toLowerCase().trim();
-  if (matcher) {
+  if (matcher && !(category && iouCategories.has(category))) {
     await admin
       .from("category_rules")
       .upsert(
@@ -85,7 +96,6 @@ export async function POST(request: Request) {
 
   // Payable (roommate): un-splitting a shared income inflow backs his cut out;
   // manually marking an outgoing Zelle as 'Roommate payback' pays it down.
-  const { RECEIVABLES, PAYABLES } = await import("@/lib/plaid");
   for (const cfg of PAYABLES) {
     const { data: pay } = await admin
       .from("accounts")
@@ -151,9 +161,15 @@ export async function POST(request: Request) {
       // Unsplit of a fronted charge: my old share goes back onto the tab.
       newValue = Number(recv.current_value) + Number(before.my_share);
     } else if (category !== cfg.chargeCategory && applied.has(txKey)) {
-      // Subtract what was actually owed: full amount, or the friends' portion
-      // if this transaction had been split (amount − old my_share).
-      const owedPortion = amt - Number(before?.my_share ?? 0);
+      // Subtract what was actually still owed: the unsettled allocations when
+      // the split was named (settled portions already left the tab), else the
+      // full amount or the friends' portion (amount − old my_share).
+      const oldAllocs = (before?.split_allocations ?? null) as
+        | { amount: number; settled?: boolean }[]
+        | null;
+      const owedPortion = oldAllocs?.length
+        ? oldAllocs.reduce((s, a) => s + (a.settled ? 0 : Number(a.amount)), 0)
+        : amt - Number(before?.my_share ?? 0);
       applied.delete(txKey);
       newValue = Math.max(0, Number(recv.current_value) - owedPortion);
     } else if (category === cfg.repayCategory && amt < 0) {

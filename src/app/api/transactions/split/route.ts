@@ -2,11 +2,15 @@ import { NextResponse } from "next/server";
 import { getOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-// Split a transaction N ways.
+// Split a transaction N ways, or by named allocations.
 // Outflow (charge): my share gets expensed under the chosen category, the
-// friends' remainder lands in the 'Friends owe me' receivable.
+// friends' remainder lands in the 'Friends owe me' receivable. With
+// allocations ([{name, amount}]) each person's portion is itemized so
+// repayments can be matched and cleared per person.
 // Inflow (income, e.g. couch sale on Venmo): my share counts as income, the
 // rest lands in the 'I owe roommate' payable until the Zelle back reconciles.
+type Allocation = { name: string; amount: number };
+
 export async function POST(request: Request) {
   const user = await getOwner();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -18,9 +22,22 @@ export async function POST(request: Request) {
     body?.budget_category === null || typeof body?.budget_category === "string"
       ? body.budget_category
       : undefined;
-  if (!id || !Number.isInteger(ways) || ways < 2 || ways > 12 || category === undefined) {
+  const rawAllocs: unknown = body?.allocations;
+  const allocations: Allocation[] | null = Array.isArray(rawAllocs)
+    ? rawAllocs.map((a) => ({
+        name: String((a as Allocation)?.name ?? "").trim(),
+        amount: Number(((a as Allocation)?.amount as number) ?? NaN),
+      }))
+    : null;
+  const hasWays = Number.isInteger(ways) && ways >= 2 && ways <= 12;
+  const hasAllocs =
+    allocations !== null &&
+    allocations.length >= 1 &&
+    allocations.length <= 11 &&
+    allocations.every((a) => a.name.length > 0 && Number.isFinite(a.amount) && a.amount > 0);
+  if (!id || (!hasWays && !hasAllocs) || category === undefined) {
     return NextResponse.json(
-      { error: "id, ways (2–12), and budget_category required" },
+      { error: "id, budget_category, and either ways (2–12) or allocations [{name, amount}] required" },
       { status: 400 }
     );
   }
@@ -37,16 +54,40 @@ export async function POST(request: Request) {
   }
 
   if (Number(tx.amount) < 0) {
+    if (!hasWays) {
+      return NextResponse.json(
+        { error: "Named allocations are for charges; split income by ways" },
+        { status: 400 }
+      );
+    }
     return splitIncome(admin, user.id, tx, ways, category);
   }
 
   const amount = Number(tx.amount);
-  const myShare = Number((amount / ways).toFixed(2));
-  const friendsPortion = Number((amount - myShare).toFixed(2));
+  const allocTotal = hasAllocs
+    ? Number(allocations!.reduce((s, a) => s + a.amount, 0).toFixed(2))
+    : 0;
+  if (hasAllocs && allocTotal > amount) {
+    return NextResponse.json(
+      { error: "Allocations exceed the transaction amount" },
+      { status: 400 }
+    );
+  }
+  const myShare = hasAllocs
+    ? Number((amount - allocTotal).toFixed(2))
+    : Number((amount / ways).toFixed(2));
+  const friendsPortion = hasAllocs ? allocTotal : Number((amount - myShare).toFixed(2));
 
   const { error: txErr } = await admin
     .from("transactions")
-    .update({ budget_category: category, my_share: myShare, reviewed: true })
+    .update({
+      budget_category: category,
+      my_share: myShare,
+      reviewed: true,
+      split_allocations: hasAllocs
+        ? allocations!.map((a) => ({ name: a.name, amount: Number(a.amount.toFixed(2)), settled: false }))
+        : null,
+    })
     .eq("id", tx.id);
   if (txErr) return NextResponse.json({ error: txErr.message }, { status: 500 });
 
@@ -111,7 +152,7 @@ async function splitIncome(
 
   const { error: txErr } = await admin
     .from("transactions")
-    .update({ budget_category: category, my_share: myShare, reviewed: true })
+    .update({ budget_category: category, my_share: myShare, reviewed: true, split_allocations: null })
     .eq("id", tx.id);
   if (txErr) return NextResponse.json({ error: txErr.message }, { status: 500 });
 

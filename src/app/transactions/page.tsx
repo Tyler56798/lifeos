@@ -19,7 +19,7 @@ export default async function TransactionsPage() {
       supabase
         .from("transactions")
         .select(
-          "id, date, name, merchant, amount, plaid_category, budget_category, reviewed, pending, refund_status, account_id, my_share"
+          "id, date, name, merchant, amount, plaid_category, budget_category, reviewed, pending, refund_status, account_id, my_share, split_allocations"
         )
         .gte("date", "2026-07-01")
         .order("date", { ascending: false })
@@ -37,6 +37,15 @@ export default async function TransactionsPage() {
     ]);
 
   const accountNames = Object.fromEntries((accounts ?? []).map((a) => [a.id, a.name]));
+  // People previously named in splits, offered as autocomplete suggestions
+  const knownPeople = [
+    ...new Set(
+      (transactions ?? []).flatMap(
+        (t) =>
+          ((t.split_allocations ?? []) as { name: string }[]).map((a) => a.name) ?? []
+      )
+    ),
+  ].sort();
   const categories = (budgets ?? []).map((b) => ({
     category: b.category as string,
     behavior: b.behavior as string,
@@ -58,6 +67,7 @@ export default async function TransactionsPage() {
               account_name: t.account_id ? (accountNames[t.account_id] ?? null) : null,
             }))}
             categories={categories}
+            knownPeople={knownPeople}
             flippingAccounts={(flipping ?? []).map((f) => ({
               id: f.id,
               name: f.name.replace(/^Flipping:\s*/, ""),
