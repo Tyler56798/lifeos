@@ -124,6 +124,16 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
     .eq("user_id", item.user_id);
   const rules = new Map((ruleRows ?? []).map((r) => [r.matcher, r.budget_category]));
 
+  // Income-behavior categories: rule-classified inflows must still log an
+  // income event, or rule hits silently undercount income (the review route
+  // only runs for manual categorizations).
+  const { data: incomeCats } = await admin
+    .from("budgets")
+    .select("category")
+    .eq("user_id", item.user_id)
+    .eq("behavior", "income");
+  const incomeSet = new Set((incomeCats ?? []).map((b) => b.category));
+
   while (hasMore) {
     const { data } = await client.transactionsSync({
       access_token: accessToken,
@@ -188,6 +198,25 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
       for (const row of freshRows) {
         if (row.budget_category === "Student loan payment" && Number(row.amount) > 0) {
           await applyStudentLoanPayment(admin, item.user_id, Number(row.amount), row.date);
+        }
+        // Rule-classified income inflows log their income event (deduped;
+        // never clobbers a split-adjusted event from the review flow).
+        if (
+          row.reviewed &&
+          row.budget_category &&
+          incomeSet.has(row.budget_category) &&
+          Number(row.amount) < 0
+        ) {
+          await admin.from("income_events").upsert(
+            {
+              user_id: item.user_id,
+              date: row.date,
+              amount: Math.abs(Number(row.amount)),
+              source: `${row.budget_category}: ${row.merchant ?? row.name ?? "unknown"} (rule)`,
+              plaid_transaction_id: row.plaid_transaction_id,
+            },
+            { onConflict: "plaid_transaction_id", ignoreDuplicates: true }
+          );
         }
       }
     }
@@ -287,9 +316,18 @@ export async function autoClearEarmarks(admin: Admin, userId: string) {
     .not("metadata->auto_clear", "is", null);
 
   for (const e of earmarks ?? []) {
-    const cfg = (e.metadata as { auto_clear?: { pattern?: string; amount?: number; tolerance?: number; category?: string | null } })
-      .auto_clear;
+    const meta = e.metadata as {
+      auto_clear?: { pattern?: string; amount?: number; tolerance?: number; category?: string | null; recur?: string };
+      cleared_by?: string;
+      cleared_history?: { cleared_at: string; cleared_by: string }[];
+    } & Record<string, unknown>;
+    const cfg = meta.auto_clear;
     if (!cfg?.amount) continue;
+    // A recurring earmark re-arms after each clear; never re-clear against a
+    // transaction that already cleared a previous cycle.
+    const usedTxIds = new Set(
+      [meta.cleared_by, ...(meta.cleared_history ?? []).map((h) => h.cleared_by)].filter(Boolean)
+    );
     let rx: RegExp;
     try {
       rx = new RegExp(cfg.pattern ?? "check", "i");
@@ -311,19 +349,25 @@ export async function autoClearEarmarks(admin: Admin, userId: string) {
     const match = (candidates ?? []).find(
       (t) =>
         Math.abs(Number(t.amount) - Number(cfg.amount)) <= tolerance &&
-        rx.test(`${t.name ?? ""} ${t.merchant ?? ""}`)
+        rx.test(`${t.name ?? ""} ${t.merchant ?? ""}`) &&
+        !usedTxIds.has(t.id)
     );
     if (!match) continue;
 
+    const clearedAt = new Date().toISOString();
     await admin
       .from("accounts")
       .update({
         current_value: 0,
-        last_updated: new Date().toISOString(),
+        last_updated: clearedAt,
         metadata: {
-          ...(e.metadata as Record<string, unknown>),
+          ...meta,
           cleared_by: match.id,
-          cleared_at: new Date().toISOString(),
+          cleared_at: clearedAt,
+          cleared_history: [
+            ...(meta.cleared_history ?? []),
+            { cleared_at: clearedAt, cleared_by: match.id },
+          ],
         },
       })
       .eq("id", e.id);
@@ -332,6 +376,45 @@ export async function autoClearEarmarks(admin: Admin, userId: string) {
       .from("transactions")
       .update({ budget_category: cfg.category ?? null, reviewed: true })
       .eq("id", match.id);
+  }
+}
+
+// Re-arm recurring earmarks (auto_clear.recur === "monthly") at the start of a
+// new ET month: the rent money sits in the account again, so the offsetting
+// liability comes back until the next check is cashed.
+export async function rearmRecurringEarmarks(admin: Admin, userId: string) {
+  const { data: earmarks } = await admin
+    .from("accounts")
+    .select("id, name, current_value, metadata")
+    .eq("user_id", userId)
+    .eq("current_value", 0)
+    .not("metadata->auto_clear", "is", null);
+
+  const monthET = new Date()
+    .toLocaleDateString("en-CA", { timeZone: "America/New_York" })
+    .slice(0, 7);
+
+  for (const e of earmarks ?? []) {
+    const meta = e.metadata as {
+      auto_clear?: { amount?: number; recur?: string };
+      cleared_at?: string;
+      cleared_history?: { cleared_at: string }[];
+    } & Record<string, unknown>;
+    const cfg = meta.auto_clear;
+    if (cfg?.recur !== "monthly" || !cfg.amount) continue;
+    const lastCleared =
+      meta.cleared_at ?? meta.cleared_history?.[meta.cleared_history.length - 1]?.cleared_at;
+    // Only re-arm once the clear belongs to a previous month (never before the
+    // first clear — the owner arms it manually the first time).
+    if (!lastCleared || String(lastCleared).slice(0, 7) >= monthET) continue;
+
+    await admin
+      .from("accounts")
+      .update({ current_value: cfg.amount, last_updated: new Date().toISOString() })
+      .eq("id", e.id);
+    await admin
+      .from("account_snapshots")
+      .insert({ user_id: userId, account_id: e.id, value: cfg.amount });
   }
 }
 
@@ -457,6 +540,7 @@ export async function autoClearReceivables(admin: Admin, userId: string) {
 
     const owed = Number(recv.current_value);
     const meta = (recv.metadata ?? {}) as {
+      applied?: string[];
       cleared_txs?: string[];
       ignored_txs?: string[];
       pending_clear?: { tx_id: string };
@@ -467,37 +551,77 @@ export async function autoClearReceivables(admin: Admin, userId: string) {
       .toISOString()
       .slice(0, 10);
 
+    // Per-person outstanding totals from named split allocations, so one
+    // friend Venmo-ing exactly their share matches even when the whole tab
+    // spans several people.
+    const perPerson = new Map<string, number>();
+    if (meta.applied?.length) {
+      const { data: appliedTxs } = await admin
+        .from("transactions")
+        .select("split_allocations")
+        .in("plaid_transaction_id", meta.applied);
+      for (const t of appliedTxs ?? []) {
+        const allocs = (t.split_allocations ?? []) as {
+          name: string;
+          amount: number;
+          settled?: boolean;
+        }[];
+        for (const a of allocs) {
+          if (a.settled) continue;
+          perPerson.set(a.name, (perPerson.get(a.name) ?? 0) + Number(a.amount));
+        }
+      }
+    }
+
     const { data: inflows } = await admin
       .from("transactions")
       .select("id, plaid_transaction_id, name, merchant, amount, date")
       .eq("user_id", userId)
       .lt("amount", 0)
       .gte("date", since);
-    const match = (inflows ?? []).find((t) => {
+
+    let pending: {
+      tx_id: string;
+      amount: number;
+      date: string;
+      label: string;
+      person?: string;
+      portion?: number;
+    } | null = null;
+    for (const t of inflows ?? []) {
       const label = `${t.name ?? ""} ${t.merchant ?? ""}`;
-      return (
-        cfg.repayPattern.test(label) &&
-        (!cfg.senderRequire || cfg.senderRequire.test(label)) &&
-        (!cfg.senderExclude || !cfg.senderExclude.test(label)) &&
-        Math.abs(Math.abs(Number(t.amount)) - owed) <= cfg.tolerance &&
-        !skip.has(t.plaid_transaction_id)
+      if (
+        !cfg.repayPattern.test(label) ||
+        (cfg.senderRequire && !cfg.senderRequire.test(label)) ||
+        (cfg.senderExclude && cfg.senderExclude.test(label)) ||
+        skip.has(t.plaid_transaction_id)
+      ) {
+        continue;
+      }
+      const inflow = Math.abs(Number(t.amount));
+      const base = {
+        tx_id: t.plaid_transaction_id,
+        amount: inflow,
+        date: t.date,
+        label: t.merchant ?? t.name ?? "payment",
+      };
+      // Whole-tab settlement wins; otherwise a single person's total.
+      if (Math.abs(inflow - owed) <= cfg.tolerance) {
+        pending = base;
+        break;
+      }
+      const person = [...perPerson.entries()].find(
+        ([, total]) => Math.abs(inflow - total) <= cfg.tolerance
       );
-    });
-    if (!match) continue;
+      if (person && !pending) {
+        pending = { ...base, person: person[0], portion: person[1] };
+      }
+    }
+    if (!pending) continue;
 
     await admin
       .from("accounts")
-      .update({
-        metadata: {
-          ...meta,
-          pending_clear: {
-            tx_id: match.plaid_transaction_id,
-            amount: Math.abs(Number(match.amount)),
-            date: match.date,
-            label: match.merchant ?? match.name ?? "payment",
-          },
-        },
-      })
+      .update({ metadata: { ...meta, pending_clear: pending } })
       .eq("id", recv.id);
   }
 }
@@ -575,6 +699,7 @@ export async function syncAllItems(admin: Admin, userId: string) {
     }
   }
   await autoClearEarmarks(admin, userId);
+  await rearmRecurringEarmarks(admin, userId);
   await autoClearReceivables(admin, userId);
   await autoClearPayables(admin, userId);
   return results;
