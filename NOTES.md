@@ -1,6 +1,44 @@
 # NOTES.md — decisions, provided values, and assumptions
 
-Running log per CLAUDE.md. Updated 2026-07-20 (Phases 0–5 complete).
+Running log per CLAUDE.md. Updated 2026-08-16 (finance audit + named splits).
+
+## Finance audit + named splits (2026-08-16)
+
+Owner-requested cleanup applied directly to prod DB (no deploy needed):
+
+- **I owe roommate** $250 → $0 (settled offline); **Friends owe me** minus the
+  Xfinity $25.47 (same settle-up) and BevMo $167.76 (sister repaid) → $132.08.
+- Sister's 8/7 Venmo −$167 recategorized Flipping income → Friends payback;
+  the 8/9 −$250 Venmo was un-reviewed back into the queue (unknown purpose —
+  owner should confirm whether it's really flipping income).
+- **Root cause the owner hit ("never asked me to review those Venmos")**: a
+  learned rule `venmo → Flipping income` (created 7/20) auto-marked every
+  incoming Venmo reviewed. Deleted, along with 8 more dangerous rules
+  (walmart/bevmo! → Friends owe me, chevron/bi-rite/new seasons/honeydew →
+  Parents payback, rei → Food, xfinity → Living expenses): an IOU-category
+  rule hit at sync time marks the tx reviewed WITHOUT the tab side effects.
+  The review route now refuses to learn rules for IOU categories, and sync
+  now logs income_events for rule-classified income inflows (the BofA
+  allowance rule was silently skipping them).
+- **Rent earmark** re-armed at $3,100 for August (it had cleared 7/24 for
+  July's check and stayed at $0 — that's why the "extra $3,100" showed with
+  no offsetting liability). `auto_clear.recur = "monthly"`: sync re-arms it
+  each new ET month after its last clear; clears append to
+  `metadata.cleared_history` and never re-match a previously-used tx. The
+  Accounts list badges earmarks "waiting to be pulled" / "pulled Jul 23".
+- **Named splits** (migration 0024, `transactions.split_allocations`): splits
+  can allocate exact portions to named people ("by name…" in the reviewer,
+  quick-review card and row). My share = amount − allocations and lands in
+  the chosen expense category (even splits previously categorized as
+  "Friends owe me" made the owner's own share invisible to budgets — legacy
+  rows left as-is). IOU cards show per-person chips and per-item names;
+  repayment matching also matches one person's outstanding total (±$15) and
+  approving subtracts just their portion, marking their allocation entries
+  settled.
+- Legacy even splits (`ways`) still work; income splits stay ways-only.
+- Gym membership: YMCA $53/mo sits under Living expenses because the owner
+  categorized it that way on 7/19 (rule `ymca → Living expenses`). Left
+  alone per owner ("never mind").
 
 ## STATUS — pick up here (2026-07-20)
 
