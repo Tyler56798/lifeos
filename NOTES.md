@@ -97,6 +97,33 @@ Running log per CLAUDE.md. Updated 2026-09-04 (IOU redesign, push self-heal, net
   health_metric / workout / income) by date + match word or id; disambiguates
   when several match; food deletions recompute the day's macros.
 
+### Round 4 (same day)
+
+- **Roommate rent money is never the owner's net worth, even at month-end.**
+  Aug 31 close: −$2,066 (Hawken + Jacob Zelles dated Aug 31) → earmark baseline
+  2,066 at that capture. Going forward `auto_clear.rearm_on =
+  {pattern:"hawken|jacob davidson", min_amount:900}` makes
+  `rearmRecurringEarmarks` grow the earmark by each roommate inflow since the
+  last clear (cap $3,100); the new-month rollover still sets the full amount.
+- **Refunds are a receivable.** "Plan to refund" (refund_status=pending) and the
+  "Refund" category were two disconnected paths; now one list (`lib/refunds.ts`):
+  pending charges are excluded from expenses and summed into the derived asset
+  **"Refunds pending"** (recomputed on review / refund actions / every sync).
+  `/finance` has a Refunds card (Got it ✓ = received, Not coming = cancelled →
+  counts as an expense again; cancelled "Refund"-filed charges drop to
+  uncategorized). Filing a charge as Refund now also flags it pending + opens
+  the "Get refund: …" task. Existing Refund-filed charges were flagged and tasks
+  opened (Mp 400 $10, Beacons.ai $200, two annual fees $150/$250, Uber $17.84);
+  Anthropic $100 and Bodyspec $49.95 were already pending (their tasks had been
+  closed 8/28). Aug 31 baseline for the asset: $359.95. Month-ends now: Jul 31
+  $64,346 · Aug 31 $65,270.
+- **"Lila"** added as an expense category (no limit).
+- Vanguard reconnected by the owner 2026-09-04 12:15 (sync clean). Plaid
+  delivers no transactions for the investment account, so the money-market
+  dividend shows only as balance growth — not in the review queue and not
+  logged as income. Offered: pull dividends via Plaid investments and log
+  them as Interest income.
+
 ## Finance audit + named splits (2026-08-16)
 
 Owner-requested cleanup applied directly to prod DB (no deploy needed):
