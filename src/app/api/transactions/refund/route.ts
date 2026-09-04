@@ -31,22 +31,19 @@ export async function POST(request: Request) {
   const title = `Get refund: ${label} ($${Math.abs(Number(tx.amount)).toFixed(2)})`;
 
   if (action === "received") {
-    await admin
+    const { error } = await admin
       .from("transactions")
       .update({ refund_status: "refunded", budget_category: "Refund", reviewed: true })
       .eq("id", id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     await closeTask(admin, user.id, title);
   } else if (action === "cancel") {
-    // Back to a plain expense; if it was filed as "Refund" drop it to
-    // uncategorized so the reviewer asks what it really was.
-    await admin
+    // Not chasing it: stays an expense in its category, leaves the asset.
+    const { error } = await admin
       .from("transactions")
-      .update({
-        refund_status: "cancelled",
-        budget_category: tx.budget_category === "Refund" ? null : tx.budget_category,
-        reviewed: tx.budget_category !== "Refund",
-      })
+      .update({ refund_status: "cancelled" })
       .eq("id", id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     await closeTask(admin, user.id, title);
   } else {
     if (tx.refund_status !== "pending") {

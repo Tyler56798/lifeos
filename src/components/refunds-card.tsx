@@ -16,15 +16,25 @@ export function RefundsCard({ items, total }: { items: PendingRefund[]; total: n
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
 
+  const [error, setError] = useState<string | null>(null);
+
   async function act(id: string, action: "received" | "cancel") {
     setBusy(`${id}:${action}`);
+    setError(null);
     try {
-      await fetch("/api/transactions/refund", {
+      const res = await fetch("/api/transactions/refund", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, action }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? `Failed (${res.status})`);
+        return;
+      }
       router.refresh();
+    } catch {
+      setError("Request failed");
     } finally {
       setBusy(null);
     }
@@ -80,9 +90,14 @@ export function RefundsCard({ items, total }: { items: PendingRefund[]; total: n
           &ldquo;Refund&rdquo;, and it lands here.
         </p>
       )}
+      {error && (
+        <p className="mt-2 text-xs" style={{ color: "#d64848" }}>
+          {error}
+        </p>
+      )}
       <p className="mt-3 border-t pt-2 text-[11px]" style={{ borderColor: HAIRLINE, color: SUB }}>
-        Not counted as expenses · held as an asset until the money is back · a matching credit from
-        the same merchant clears it automatically
+        Still counted as expenses · held here as an asset until the money is back · the exact credit
+        on the same card clears it automatically
       </p>
     </div>
   );

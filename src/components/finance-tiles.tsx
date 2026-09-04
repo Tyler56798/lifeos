@@ -244,7 +244,8 @@ function ExpensePanel({ d, total }: { d: ExpenseDetail; total: number }) {
       {d.refunds.length > 0 && (
         <div className="mt-3 border-t border-white/15 pt-2">
           <p className="text-xs font-semibold uppercase tracking-wider text-white/60">
-            Not counted — refunds you&apos;re expecting ({usd.format(d.refunds.reduce((s, r) => s + r.amount, 0))})
+            Included above, awaiting refund ({usd.format(d.refunds.reduce((s, r) => s + r.amount, 0))}) — held
+            as an asset until the credit posts
           </p>
           <ul className="mt-1 space-y-1">
             {d.refunds.map((r, i) => (

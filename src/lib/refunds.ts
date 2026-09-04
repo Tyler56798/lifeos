@@ -1,10 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// Pending refunds (2026-09-04): a charge the owner expects back — flagged with
-// "Plan to refund" OR filed under the "Refund" category — is NOT an expense
-// and IS an asset ("Refunds pending", derived) until the credit posts
-// (matchRefunds pairs it automatically) or the owner marks it received /
-// gives up. One list, whichever way it was flagged.
+// Pending refunds (owner model, 2026-09-04): a charge the owner expects back —
+// flagged with "Plan to refund" OR filed under the "Refund" category — STAYS
+// an expense in its category AND becomes an asset of equal value ("Refunds
+// pending", derived). When the credit posts (matchRefunds pairs it by exact
+// amount on the same card / same merchant) the card balance drops, the asset
+// drops, and charge + credit net to zero in the "Refund" category. Books stay
+// balanced at every step; nothing is double-counted.
 export const REFUNDS_ACCOUNT = "Refunds pending";
 export const REFUND_CATEGORY = "Refund";
 

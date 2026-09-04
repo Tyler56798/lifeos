@@ -76,9 +76,36 @@ export async function syncItemBalances(admin: Admin, item: PlaidItemRow) {
   const accessToken = decryptSecret(item.access_token_enc);
   const { data } = await client.accountsBalanceGet({ access_token: accessToken });
 
+  // Investment accounts deliver no transactions through /transactions/sync, so
+  // a money-market dividend is visible only as the balance going up. Accounts
+  // with metadata.income_on_increase log every increase as Interest income
+  // (owner 2026-09-04: "the only way Vanguard increases unless I say otherwise").
+  const { data: existingRows } = await admin
+    .from("accounts")
+    .select("plaid_account_id, current_value, metadata, name")
+    .eq("plaid_item_id", item.id);
+  const existing = new Map((existingRows ?? []).map((r) => [r.plaid_account_id, r]));
+
   for (const acct of data.accounts) {
     // Liabilities report positive balances; store the absolute owed amount.
     const value = Math.abs(acct.balances.current ?? 0);
+    const prev = existing.get(acct.account_id);
+    if (prev && (prev.metadata as { income_on_increase?: boolean } | null)?.income_on_increase) {
+      const delta = Number((value - Number(prev.current_value)).toFixed(2));
+      if (delta > 0) {
+        const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+        await admin.from("income_events").upsert(
+          {
+            user_id: item.user_id,
+            date: today,
+            amount: delta,
+            source: `Interest income: ${item.institution_name ?? "investment"} balance increase`,
+            plaid_transaction_id: `balance-increase:${acct.account_id}:${today}:${value.toFixed(2)}`,
+          },
+          { onConflict: "plaid_transaction_id", ignoreDuplicates: true }
+        );
+      }
+    }
     // Include last-4 so same-named accounts (Chase's three "CREDIT CARD"s)
     // don't collide on the unique (user_id, name) constraint.
     const name = `${item.institution_name ?? "Bank"}: ${acct.name}${acct.mask ? ` ••${acct.mask}` : ""}`;
@@ -271,27 +298,36 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
 export async function matchRefunds(admin: Admin, userId: string) {
   const { data: pending } = await admin
     .from("transactions")
-    .select("id, merchant, name, amount")
+    .select("id, merchant, name, amount, account_id, date")
     .eq("user_id", userId)
     .eq("refund_status", "pending")
     .gt("amount", 0);
   if (!pending?.length) return;
 
+  const used = new Set<string>();
   for (const charge of pending) {
-    const label = charge.merchant ?? charge.name;
-    if (!label) continue;
+    const label = (charge.merchant ?? charge.name ?? "").toLowerCase();
+    // A refund is the exact amount back, on the card it was charged to
+    // (owner 2026-09-04). Same merchant is the tie-breaker when the card has
+    // several equal credits; a same-merchant credit on another account also
+    // counts. Credits before the charge are never refunds of it.
     const { data: credits } = await admin
       .from("transactions")
-      .select("id, merchant, name, amount")
+      .select("id, merchant, name, amount, account_id, date")
       .eq("user_id", userId)
       .is("refund_status", null)
-      .lt("amount", 0);
-    const credit = (credits ?? []).find(
-      (c) =>
-        Math.abs(Number(c.amount) + Number(charge.amount)) < 0.01 &&
-        (c.merchant ?? c.name ?? "").toLowerCase() === label.toLowerCase()
-    );
+      .lt("amount", -Number(charge.amount) - 0.01)
+      .gt("amount", -Number(charge.amount) + 0.01)
+      .gte("date", charge.date);
+    const candidates = (credits ?? []).filter((c) => !used.has(c.id));
+    const sameMerchant = (c: { merchant: string | null; name: string | null }) =>
+      label.length > 0 && (c.merchant ?? c.name ?? "").toLowerCase().includes(label.split(" ")[0]);
+    const credit =
+      candidates.find((c) => c.account_id === charge.account_id && sameMerchant(c)) ??
+      candidates.find((c) => c.account_id === charge.account_id) ??
+      candidates.find(sameMerchant);
     if (!credit) continue;
+    used.add(credit.id);
 
     await admin
       .from("transactions")
@@ -302,7 +338,7 @@ export async function matchRefunds(admin: Admin, userId: string) {
       .update({ status: "done", completed_at: new Date().toISOString() })
       .eq("user_id", userId)
       .neq("status", "done")
-      .ilike("title", `Get refund: ${label}%`);
+      .ilike("title", `Get refund: ${charge.merchant ?? charge.name ?? ""}%`);
   }
 }
 

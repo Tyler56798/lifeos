@@ -124,16 +124,15 @@ export default async function FinancePage() {
     const amt = Number(t.amount);
     const line: Line = { date: String(t.date), label: t.merchant ?? t.name ?? "Unknown", amount: amt };
     const behavior = t.budget_category ? behaviorOf.get(t.budget_category) : undefined;
+    const counts = t.budget_category && (behavior === "expense" || behavior === "iou_charge");
     if (amt > 0) {
-      // Expecting the money back (Plan-to-refund or filed as Refund): not an
-      // expense, held in the "Refunds pending" asset instead.
-      if (t.refund_status === "pending" || (t.budget_category === "Refund" && t.refund_status !== "cancelled")) {
-        refundLines.push(line);
-        continue;
-      }
-      if (t.budget_category && (behavior === "expense" || behavior === "iou_charge")) {
-        spendByCategory.set(t.budget_category, (spendByCategory.get(t.budget_category) ?? 0) + amt);
-        itemsByCategory.set(t.budget_category, [...(itemsByCategory.get(t.budget_category) ?? []), line]);
+      // A charge awaiting refund STAYS an expense (owner model); it is also
+      // held in the "Refunds pending" asset until the credit posts, when the
+      // charge + credit net to zero in "Refund".
+      if (t.refund_status === "pending") refundLines.push(line);
+      if (counts) {
+        spendByCategory.set(t.budget_category!, (spendByCategory.get(t.budget_category!) ?? 0) + amt);
+        itemsByCategory.set(t.budget_category!, [...(itemsByCategory.get(t.budget_category!) ?? []), line]);
         variableSpend += amt;
       } else if (!t.budget_category) {
         uncategorizedSpend += amt;
@@ -142,6 +141,11 @@ export default async function FinancePage() {
     } else if (amt < 0 && behavior === "iou_payback") {
       paybacks += -amt;
       paybackLines.push(line);
+    } else if (amt < 0 && counts) {
+      // A credit in a spending category (refund landed, store return) reduces it.
+      spendByCategory.set(t.budget_category!, (spendByCategory.get(t.budget_category!) ?? 0) + amt);
+      itemsByCategory.set(t.budget_category!, [...(itemsByCategory.get(t.budget_category!) ?? []), line]);
+      variableSpend += amt;
     }
   }
   // Fixed budgets (rent) count as their flat monthly amount, never from
