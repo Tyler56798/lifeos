@@ -150,7 +150,9 @@ export default async function HealthPage() {
   // ---------- Oura ----------
   const ouraRows = oura ?? [];
   const lastOura = ouraRows[ouraRows.length - 1];
-  const ouraConnected = !!ouraToken;
+  // The token row is owner-only; the coach still sees the synced data, so
+  // "connected" also means "there is Oura data to show".
+  const ouraConnected = !!ouraToken || (oura?.length ?? 0) > 0;
   const ouraVals = (key: "readiness" | "sleep_score" | "hrv" | "resting_hr" | "total_sleep_hours") =>
     ouraRows.filter((r) => r[key] != null).map((r) => ({ date: String(r.date), value: Number(r[key]) }));
   const ouraTrend = (key: "readiness" | "sleep_score" | "hrv" | "resting_hr" | "total_sleep_hours") => {

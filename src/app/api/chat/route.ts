@@ -1299,6 +1299,85 @@ export async function POST(request: Request) {
   ]);
   const totals = netWorthTotals(accounts ?? []);
 
+  // Health context for both owner and coach: vitals, Oura, latest labs, DEXA,
+  // recent training, today's macros — so "run down his latest bloodwork" is
+  // answerable from the prompt (the coach cannot see finance, only this).
+  const since30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const [{ data: recentVitals }, { data: ouraRows }, { data: latestPanel }, { data: latestDexa }, { data: recentWorkouts }, { data: todayMacros }] =
+    await Promise.all([
+      admin
+        .from("health_metrics")
+        .select("type, value, unit, date")
+        .eq("user_id", subjectId)
+        .order("date", { ascending: false })
+        .limit(40),
+      admin
+        .from("oura_daily")
+        .select("date, readiness, sleep_score, hrv, resting_hr, total_sleep_hours")
+        .eq("user_id", subjectId)
+        .order("date", { ascending: false })
+        .limit(7),
+      admin
+        .from("blood_panels")
+        .select("date, note, extracted_json")
+        .eq("user_id", subjectId)
+        .order("date", { ascending: false, nullsFirst: false })
+        .limit(1),
+      admin
+        .from("dexa_scans")
+        .select("date, body_fat_pct, lean_mass_lb, fat_mass_lb")
+        .eq("user_id", subjectId)
+        .order("date", { ascending: false })
+        .limit(2),
+      admin
+        .from("workouts")
+        .select("date, type, detail")
+        .eq("user_id", subjectId)
+        .gte("date", since30)
+        .order("date", { ascending: false })
+        .limit(8),
+      admin.from("macros").select("calories, protein_g, carbs_g, fat_g").eq("user_id", subjectId).eq("date", suppToday()).maybeSingle(),
+    ]);
+  const latestByType = new Map<string, { value: number; unit: string; date: string }>();
+  for (const v of recentVitals ?? []) {
+    if (!latestByType.has(v.type)) latestByType.set(v.type, { value: Number(v.value), unit: v.unit, date: String(v.date) });
+  }
+  const vitalsLine =
+    [...latestByType.entries()].map(([t, v]) => `${t} ${v.value}${v.unit ? ` ${v.unit}` : ""} (${v.date})`).join(" | ") || "(none)";
+  const ouraLine = (ouraRows ?? []).length
+    ? (ouraRows ?? [])
+        .map((o) => `${o.date}: readiness ${o.readiness ?? "-"} sleep ${o.sleep_score ?? "-"} hrv ${o.hrv ?? "-"} rhr ${o.resting_hr ?? "-"} ${o.total_sleep_hours ?? "-"}h`)
+        .join("\n")
+    : "(no Oura data)";
+  const panel = latestPanel?.[0];
+  const markers = ((panel?.extracted_json as { markers?: { name?: string; value?: unknown; unit?: string; ref_range?: string; flag?: string }[] } | null)?.markers ?? []);
+  const labsLine = panel
+    ? `Latest blood panel ${panel.date ?? "(date unknown)"}${panel.note ? ` — ${panel.note}` : ""} · ${markers.length} markers (name value unit [ref] FLAG):\n` +
+      markers.map((m) => `${m.name} ${m.value ?? ""} ${m.unit ?? ""}${m.ref_range ? ` [${m.ref_range}]` : ""}${m.flag ? ` ${String(m.flag).toUpperCase()}` : ""}`).join("\n")
+    : "(no blood panels uploaded)";
+  const dexaLine = (latestDexa ?? []).length
+    ? (latestDexa ?? []).map((d) => `${d.date}: body fat ${d.body_fat_pct}% · lean ${d.lean_mass_lb} lb · fat ${d.fat_mass_lb} lb`).join(" | ")
+    : "(no DEXA)";
+  const workoutsLine = (recentWorkouts ?? []).map((w) => `${w.date} ${w.type}${w.detail ? ` — ${w.detail}` : ""}`).join("\n") || "(none in 30 days)";
+  const macrosLine = todayMacros
+    ? `${Math.round(Number(todayMacros.calories ?? 0))} kcal · ${Math.round(Number(todayMacros.protein_g ?? 0))}p / ${Math.round(Number(todayMacros.carbs_g ?? 0))}c / ${Math.round(Number(todayMacros.fat_g ?? 0))}f`
+    : "nothing logged yet";
+  const healthContext = `
+Latest vitals: ${vitalsLine}
+
+Oura, last 7 nights:
+${ouraLine}
+
+${labsLine}
+
+DEXA: ${dexaLine}
+
+Workouts, last 30 days:
+${workoutsLine}
+
+Today's macros so far: ${macrosLine}
+`;
+
   const takenSet = new Set((intakeRows ?? []).map((r) => r.compound_id));
   const stackLines = ((stackRows ?? []) as Compound[])
     .map((c) => {
@@ -1353,8 +1432,9 @@ Supplement/compound stack (name | dose | timing | today):
 ${stackLines || "(none)"}
 
 Water: ${waterLine}
-
+${healthContext}
 Rules:
+- Health questions ("how's his bloodwork", "what's his HRV trending") are answered from the health context above — quote values with dates, call out flagged markers, and say plainly when data is old or missing. Never claim there is no lab data when a panel is listed.
 - The conversation above is the owner's recent chat history (persisted across sessions) — use it for context and follow-ups ("log the same as yesterday", "what did I say about X").
 - Voice dictation garbles words; interpret generously against the account and task names above.
 - Only manual accounts can be updated by voice. Plaid/formula/KBB accounts update themselves (offer sync_plaid_accounts to refresh them).
