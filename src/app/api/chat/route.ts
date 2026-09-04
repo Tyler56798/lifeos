@@ -26,6 +26,7 @@ const COACH_TOOLS = new Set([
   "set_water_goal",
   "log_water",
   "manage_compound",
+  "query_health_data",
 ]);
 
 const MODEL = process.env.CLAUDE_MODEL ?? "claude-fable-5";
@@ -163,6 +164,30 @@ const tools: Anthropic.Tool[] = [
         active: { type: "boolean", description: "false retires it" },
       },
       required: ["name"],
+    },
+  },
+  {
+    name: "query_health_data",
+    description:
+      "Pull the FULL health record on demand — use it whenever a question goes beyond the snapshot in the " +
+      "system prompt: every Oura night ever recorded (with averages), all vitals (optionally one type), " +
+      "every blood panel with a side-by-side comparison of markers across panel dates (compare_by_marker), " +
+      "all DEXA scans, food/macros, water per day, workouts, gym sets, supplement intake + protocol, daily log. " +
+      "Narrow with from/to (YYYY-MM-DD), type (vitals), panel_dates and markers (labs). Results are compact JSON.",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: {
+          type: "string",
+          enum: ["oura", "vitals", "labs", "dexa", "food", "water", "workouts", "lifts", "supplements", "daily_log"],
+        },
+        from: { type: "string", description: "YYYY-MM-DD (inclusive)" },
+        to: { type: "string", description: "YYYY-MM-DD (inclusive)" },
+        type: { type: "string", description: "vitals only: weight, resting_hr, blood_pressure_sys_left, …" },
+        panel_dates: { type: "array", items: { type: "string" }, description: "labs only: which panel dates to load/compare; omit for all" },
+        markers: { type: "array", items: { type: "string" }, description: "labs only: marker name filters, e.g. ['testosterone','estradiol','hematocrit']" },
+      },
+      required: ["kind"],
     },
   },
   {
@@ -1064,6 +1089,18 @@ async function runTool(
     return deleteLog(admin, userId, input);
   }
 
+  if (name === "query_health_data") {
+    const { queryHealth } = await import("@/lib/health-query");
+    return queryHealth(admin, userId, {
+      kind: String(input.kind ?? "") as import("@/lib/health-query").HealthQueryKind,
+      from: typeof input.from === "string" ? input.from : undefined,
+      to: typeof input.to === "string" ? input.to : undefined,
+      type: typeof input.type === "string" ? input.type : undefined,
+      panel_dates: Array.isArray(input.panel_dates) ? input.panel_dates.map(String) : undefined,
+      markers: Array.isArray(input.markers) ? input.markers.map(String) : undefined,
+    });
+  }
+
   if (name === "manage_compound") {
     const nm = String(input.name ?? "").trim().slice(0, 120);
     if (!nm) return JSON.stringify({ error: "name required" });
@@ -1362,8 +1399,13 @@ export async function POST(request: Request) {
   const macrosLine = todayMacros
     ? `${Math.round(Number(todayMacros.calories ?? 0))} kcal · ${Math.round(Number(todayMacros.protein_g ?? 0))}p / ${Math.round(Number(todayMacros.carbs_g ?? 0))}c / ${Math.round(Number(todayMacros.fat_g ?? 0))}f`
     : "nothing logged yet";
+  const { healthIndex } = await import("@/lib/health-query");
+  const index = await healthIndex(admin, subjectId);
   const healthContext = `
-Latest vitals: ${vitalsLine}
+HEALTH RECORD INDEX (everything is available in full via query_health_data):
+${index}
+
+Snapshot — latest vitals: ${vitalsLine}
 
 Oura, last 7 nights:
 ${ouraLine}
@@ -1434,7 +1476,7 @@ ${stackLines || "(none)"}
 Water: ${waterLine}
 ${healthContext}
 Rules:
-- Health questions ("how's his bloodwork", "what's his HRV trending") are answered from the health context above — quote values with dates, call out flagged markers, and say plainly when data is old or missing. Never claim there is no lab data when a panel is listed.
+- Health questions: the snapshot above is only the most recent slice. For anything historical or comparative ("compare his last two panels", "HRV trend since June", "how has body fat moved", "what did he lift last month") CALL query_health_data first — every Oura night, every panel with dates and upload timestamps, every vital, DEXA, food, water, lift and dose is retrievable. Quote values with dates, call out flagged markers, and say plainly when data is old or missing. Never claim data doesn't exist when the index lists it.
 - The conversation above is the owner's recent chat history (persisted across sessions) — use it for context and follow-ups ("log the same as yesterday", "what did I say about X").
 - Voice dictation garbles words; interpret generously against the account and task names above.
 - Only manual accounts can be updated by voice. Plaid/formula/KBB accounts update themselves (offer sync_plaid_accounts to refresh them).
