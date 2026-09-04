@@ -149,6 +149,37 @@ Running log per CLAUDE.md. Updated 2026-09-04 (IOU redesign, push self-heal, net
 - Stale badges removed (is_stale_after_days = null): Popup Bagels, Last
   month's rent, Boat, Truck — owner confirmed the values.
 
+## Coach access + protocol management (2026-09-04, round 6)
+
+- **Roles** (`app_roles`, keyed by email): owner + coach. `is_coach()` /
+  `owner_uid()` (security definer) back `coach_all` RLS policies on the HEALTH
+  tables only (health_metrics, macros, workouts, oura_daily, blood_panels,
+  dexa_scans, food_logs, compounds, supplement_intake, water_intake, daily_log,
+  gym_*, user_settings). Finance tables, tasks, chat_messages (his own rows
+  only), oura_tokens, push_subscriptions stay owner-only. Verified with a
+  simulated authenticated JWT: coach sees health rows, 0 rows everywhere else,
+  insert on transactions → 42501.
+- **App layer:** `getViewer()` → role + subjectId (owner's uid for the coach);
+  `getHealthActor()` returns `{id: subjectId, ...}` so health routes keep using
+  `user.id` and write to the owner. Middleware (`proxy.ts`) fences a coach to
+  /health, /food, /gym, /smolov (anything else → /health). AppShell hides
+  Home/Finance for role=coach (COACH badge). Health page hides Oura connect
+  for the coach. Chat: coach allowed, `COACH_TOOLS` only, no finance context,
+  own chat history, tools write to the owner.
+- **Registering the coach:** create the user in Supabase Auth (email +
+  password, auto-confirm), then owner tells chat "set coach email to …"
+  (`set_coach_email`, owner-only; empty email revokes). Nothing else needed.
+- **Protocol:** compounds.category ∈ anabolic | supporting | supplement |
+  focus (+ instructions). Migration defaulted supplements→supplement, rest→
+  supporting; Modafinil + Bromantane moved to focus. `CompoundManager` on
+  /food (add / edit / retire = active=false), `/api/compounds`, chat
+  `manage_compound`. Page renamed "Food, Supplements & Compounds".
+- **Water averages:** per-day average over the last 7 / 30 completed days and
+  the last 4 weeks, under the water bar.
+- **Exports:** `/api/export/health?scope=all|vitals|labs|nutrition|training`
+  → plain-text CSV sections (blood panels flattened one row per marker),
+  buttons on Health Data (owner + coach; hidden for demo).
+
 ## Finance audit + named splits (2026-08-16)
 
 Owner-requested cleanup applied directly to prod DB (no deploy needed):
