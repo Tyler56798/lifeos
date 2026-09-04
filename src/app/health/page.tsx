@@ -552,6 +552,23 @@ export default async function HealthPage() {
         >
         {ouraConnected && lastOura ? (
           <>
+            {(() => {
+              const lastDay = String(lastOura.date);
+              const ageDays = Math.floor((Date.parse(new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" })) - Date.parse(lastDay)) / 86400000);
+              if (ageDays < 3) return null;
+              return (
+                <div
+                  className="mb-3 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-xs"
+                  style={{ background: "#fdf3e8", color: "#b8763a" }}
+                >
+                  <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide" style={{ background: "#f3d9bd" }}>
+                    stale
+                  </span>
+                  Last night synced {fmtLong(lastDay)} — {ageDays} days ago. The ring hasn&apos;t uploaded since; the values
+                  below are from then, not current.
+                </div>
+              );
+            })()}
             <ColumnHeads />
             <div style={{ borderBottom: `1px solid ${HU.hairline}` }}>
               {(
