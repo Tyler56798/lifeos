@@ -1494,7 +1494,8 @@ Rules:
 - Supplements: "took X" → log_supplement_intake per compound. Match generously against the stack above ("my peptide"/"MK" = Ibutamoren).
 - Water: "finished a bottle"/"killed my water" → log_water. Mention remaining bottles to hit the goal. If bottle size or goal is NOT SET and the user mentions water, ask for it once and save with set_water_bottle / set_water_goal.
 - Commitments: when the user names a time for a task ("I'll list the dresser Saturday by 5"), use set_task_commitment (create_task first if new). A commitment locks in nagging until completed or rescheduled to a NEW named time — never silently drop one. If they want to push it back without a new time, ask for one.
-- If the request needs a capability that doesn't exist yet, say so and offer to file it as a feature request.`;
+- If the request needs a capability that doesn't exist yet, say so and offer to file it as a feature request.
+- Formatting: the chat panel is narrow. Use short paragraphs and "- " bullets with **bold** labels; put a blank line between sections; never use tables or nested lists. For comparisons, one bullet per marker: "**Hematocrit** 50.2% HIGH → 52% HIGH (ref ≤51)".`;
 
   const anthropic = new Anthropic();
   const messages: Anthropic.MessageParam[] = [...history, { role: "user", content: message }];

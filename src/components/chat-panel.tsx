@@ -9,6 +9,60 @@ type ChatMessage = {
   content: string;
 };
 
+// Minimal, safe markdown for assistant replies: headings, bullets, numbered
+// lists, **bold**, `code`, paragraphs. No HTML injection — everything is text.
+function inline(text: string, key: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean);
+  return parts.map((p, i) => {
+    if (p.startsWith("**") && p.endsWith("**")) return <strong key={`${key}-${i}`}>{p.slice(2, -2)}</strong>;
+    if (p.startsWith("`") && p.endsWith("`"))
+      return (
+        <code key={`${key}-${i}`} className="rounded px-1 text-[12px]" style={{ background: "#e6e8ea" }}>
+          {p.slice(1, -1)}
+        </code>
+      );
+    return <span key={`${key}-${i}`}>{p}</span>;
+  });
+}
+
+function renderMarkdown(text: string) {
+  const blocks = text.replace(/\r\n/g, "\n").split(/\n{2,}|\n(?=#{1,3} )|\n---+\n/);
+  const out: React.ReactNode[] = [];
+  blocks.forEach((block, bi) => {
+    const lines = block.split("\n").filter((l) => l.trim().length);
+    if (!lines.length) return;
+    const isList = lines.every((l) => /^\s*([-*•]|\d+[.)])\s+/.test(l));
+    if (isList) {
+      const ordered = /^\s*\d+[.)]/.test(lines[0]);
+      const items = lines.map((l, li) => (
+        <li key={li} className="ml-4 list-outside">
+          {inline(l.replace(/^\s*([-*•]|\d+[.)])\s+/, ""), `${bi}-${li}`)}
+        </li>
+      ));
+      out.push(ordered ? <ol key={bi} className="my-1 list-decimal space-y-0.5">{items}</ol> : <ul key={bi} className="my-1 list-disc space-y-0.5">{items}</ul>);
+      return;
+    }
+    lines.forEach((l, li) => {
+      const h = l.match(/^(#{1,3})\s+(.*)$/);
+      if (h) {
+        out.push(
+          <p key={`${bi}-${li}`} className="mt-2 font-semibold first:mt-0">
+            {inline(h[2], `${bi}-${li}`)}
+          </p>
+        );
+        return;
+      }
+      if (/^-{3,}$/.test(l.trim())) return;
+      out.push(
+        <p key={`${bi}-${li}`} className="my-1 first:mt-0 last:mb-0">
+          {inline(l, `${bi}-${li}`)}
+        </p>
+      );
+    });
+  });
+  return out;
+}
+
 export function ChatPanel({
   initialMessages,
   tall = false,
@@ -88,7 +142,7 @@ export function ChatPanel({
                 : { background: "#f1f2f3", color: "#17181a" }
             }
           >
-            {m.content}
+            {m.role === "assistant" ? renderMarkdown(m.content) : m.content}
           </div>
         ))}
         {sending && (
