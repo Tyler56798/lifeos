@@ -31,6 +31,9 @@ export async function POST(request: Request) {
       language: "en",
       country_codes: [CountryCode.Us],
       access_token: decryptSecret(item.access_token_enc),
+      // Lets the owner re-pick accounts: Vanguard came back NO_ACCOUNTS
+      // (consent/selection lost), which plain re-auth does not repair.
+      update: { account_selection_enabled: true },
     });
     return NextResponse.json({ link_token: data.link_token, institution: item.institution_name });
   } catch (err) {

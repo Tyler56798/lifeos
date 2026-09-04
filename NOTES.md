@@ -57,6 +57,42 @@ Running log per CLAUDE.md. Updated 2026-09-04 (IOU redesign, push self-heal, net
    Review route now deletes a stale `income_events` row when an inflow is
    re-filed as non-income (allowance auto-detect rows are kept).
 
+### Follow-ups the same day (owner review round 2)
+
+- **Expenses include unreviewed charges** until categorized (owner: "I don't
+  categorize every day; I don't want to see $1,280 when there's $800 sitting
+  uncategorized"). Reviewing moves a charge to its category or out (transfer).
+- **NW trend = month-end closes only + today's live value (hollow dot)**, ranges
+  1Y / All. The nightly snapshot still runs (it captures month-ends and feeds the
+  per-account NW-change panel); it just isn't plotted.
+- **Aug 1 2026 jump explained:** SoFi Checking +$4,352.69 that day = three
+  Zelles landing: dad $2,166 (allowance income) + Hawken $1,033 + Hawken $1,153
+  (roommate rent). Nothing else moved. Under the month-end earmark rule the
+  roommate money is offset by the $3,100 "Earmarked: Rent check" liability.
+- **July 2026 "drop" explained:** Jun 30 (imported, $63,905) → Jul 31 ($61,246)
+  = −$2,659, of which −$3,100 is the rent-earmark liability being counted at
+  month-end for the first time (the imported June number never had the earmark
+  concept). Ex-earmark July was ≈ +$440: Jun 30 → Jul 19 (first app snapshot)
+  +$730; Jul 19 → Jul 31 per account: Amex −$159, roommate payable −$250,
+  Chase 6361 −$63, Chase 8606 +$127, JetBlue −$6, friends receivable +$25;
+  rent check cashed 7/24 (checking −$3,063) cancels the earmark clearing
+  (+$3,100). If the owner would rather the earmark NOT count at month-ends,
+  drop the re-arm-before-capture in daily-snapshot and reverse the −$3,100
+  corrections (NOTES above) — the number to watch is then raw cash.
+- **Vanguard:** sync error is `NO_ACCOUNTS: no valid accounts were found for this
+  item` (since 2026-07-29), not a login problem. Added per-institution
+  **Reconnect** (Plaid update mode with `account_selection_enabled`) and
+  **Remove** (Plaid `itemRemove` + delete plaid_items; accounts cascade,
+  transactions keep their rows) on the Connected Banks list
+  (`components/plaid-item-actions.tsx`, `/api/plaid/relink`, `/api/plaid/item`).
+  `plaid_items.last_error` (migration 0026) stores the real Plaid error code per
+  institution and shows inline. If Reconnect can't re-select the brokerage,
+  Remove then "+ Connect bank" — the Vanguard brokerage row ($58k) leaves net
+  worth between those two steps.
+- **Chat can delete logs**: `delete_log` tool (food / supplement / water /
+  health_metric / workout / income) by date + match word or id; disambiguates
+  when several match; food deletions recompute the day's macros.
+
 ## Finance audit + named splits (2026-08-16)
 
 Owner-requested cleanup applied directly to prod DB (no deploy needed):
