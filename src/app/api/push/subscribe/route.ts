@@ -32,6 +32,7 @@ export async function POST(request: Request) {
       p256dh,
       auth,
       user_agent: request.headers.get("user-agent")?.slice(0, 300) ?? null,
+      last_seen_at: new Date().toISOString(),
     },
     { onConflict: "endpoint" }
   );

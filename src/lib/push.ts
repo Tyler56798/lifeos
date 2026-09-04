@@ -48,12 +48,31 @@ export async function sendPush(
       );
       sent++;
     } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode;
+      const { statusCode: status, body } = err as { statusCode?: number; body?: string };
+      const host = (() => {
+        try {
+          return new URL(sub.endpoint).host;
+        } catch {
+          return "?";
+        }
+      })();
       if (status === 404 || status === 410) {
+        // The push service says this device's subscription is gone. The
+        // device re-subscribes itself on next open (lib/push-client).
         await admin.from("push_subscriptions").delete().eq("id", sub.id);
         pruned++;
+        console.warn(`[push] pruned dead subscription (${status}) at ${host}`);
+      } else {
+        // Never silent: a 401/403 here means the VAPID keys don't match the
+        // subscription; 413 = payload too big; undefined = network failure.
+        console.error(
+          `[push] send failed status=${status ?? "network"} host=${host} body=${String(body ?? "").slice(0, 200)}`
+        );
       }
     }
+  }
+  if (sent === 0 && subs.length > 0) {
+    console.error(`[push] 0 of ${subs.length} subscriptions delivered for user ${userId}`);
   }
   return { sent, pruned };
 }

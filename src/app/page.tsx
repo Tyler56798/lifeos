@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
+import { sortOpenTasks } from "@/lib/tasks";
 import { getShellData } from "@/lib/shell-data";
 import { netWorthTotals, usd } from "@/lib/finance";
 
@@ -21,12 +22,15 @@ export default async function HomePage() {
 
   const [{ data: tasks }, { data: features }, { data: accounts }, { data: lastOura }, { data: commitments }, shell] =
     await Promise.all([
+      // Every open task (2026-09-04: a .limit(10) here hid older tasks and the
+      // header count was the truncated length). Sorted by priority, then
+      // soonest deadline, then age — never by "most recently created".
       supabase
         .from("tasks")
-        .select("id, title, reason, priority, status, deadline")
+        .select("id, title, reason, priority, status, deadline, created_at")
         .neq("status", "done")
-        .order("created_at", { ascending: false })
-        .limit(10),
+        .order("created_at", { ascending: true })
+        .then((res) => ({ ...res, data: res.data ? sortOpenTasks(res.data) : res.data })),
       supabase
         .from("feature_requests")
         .select("id, title, priority")

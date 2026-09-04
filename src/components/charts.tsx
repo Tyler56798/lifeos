@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   Bar,
   BarChart,
@@ -38,17 +39,27 @@ const tooltipStyle = {
   color: "#17181a",
 };
 
+export type NetWorthPoint = { t: number; netWorth: number }; // t = ms since epoch (noon ET of as_of)
+type Range = "3M" | "1Y" | "All";
+const RANGE_DAYS: Record<Range, number | null> = { "3M": 92, "1Y": 366, All: null };
+
+// Time-scaled net-worth trend. The x-axis is a real time axis (2026-09-04):
+// the old categorical axis gave 47 monthly points and 47 daily points equal
+// spacing, so the last seven weeks filled half the chart as a flat shelf.
 export function NetWorthChart({
   points,
   goalValue,
   goalDate,
   projection,
+  defaultRange = "1Y",
 }: {
-  points: { date: string; netWorth: number }[];
+  points: NetWorthPoint[];
   goalValue: number;
   goalDate: string;
   projection: { date: string; onTrack: boolean } | null;
+  defaultRange?: Range;
 }) {
+  const [range, setRange] = useState<Range>(defaultRange);
   if (points.length < 2) {
     return (
       <p className="text-xs text-neutral-500">
@@ -57,14 +68,55 @@ export function NetWorthChart({
       </p>
     );
   }
+  const last = points[points.length - 1].t;
+  const days = RANGE_DAYS[range];
+  const visible = days == null ? points : points.filter((p) => p.t >= last - days * 86400000);
+  const shown = visible.length >= 2 ? visible : points.slice(-2);
+  const spanDays = (shown[shown.length - 1].t - shown[0].t) / 86400000;
+  const fmtTick = (t: number) => {
+    const d = new Date(t);
+    if (spanDays > 150) {
+      return `${d.toLocaleDateString("en-US", { month: "short" })} '${String(d.getFullYear()).slice(2)}`;
+    }
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  };
+  const fmtLabel = (t: number) =>
+    new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  // Short ranges zoom to the data; long ranges keep the goal line in frame.
+  const yDomain: [string | number | ((n: number) => number), string | number | ((n: number) => number)] =
+    range === "3M"
+      ? ["auto", "auto"]
+      : ["auto", (dataMax: number) => Math.max(dataMax, goalValue * 1.05)];
+
   return (
     <div>
+      <div className="mb-2 flex items-center justify-end gap-1">
+        {(["3M", "1Y", "All"] as Range[]).map((r) => (
+          <button
+            key={r}
+            type="button"
+            onClick={() => setRange(r)}
+            className="rounded-md px-2 py-0.5 text-[11px] font-medium"
+            style={
+              range === r
+                ? { background: "#17181a", color: "#fff" }
+                : { background: "#f1f2f3", color: "#6b7075" }
+            }
+          >
+            {r}
+          </button>
+        ))}
+      </div>
       <div className="h-56 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+          <LineChart data={shown} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
             <CartesianGrid stroke={GRID} strokeDasharray="0" vertical={false} />
             <XAxis
-              dataKey="date"
+              dataKey="t"
+              type="number"
+              scale="time"
+              domain={["dataMin", "dataMax"]}
+              tickFormatter={fmtTick}
               tick={{ fill: INK_MUTED, fontSize: 11 }}
               tickLine={false}
               axisLine={{ stroke: GRID }}
@@ -76,23 +128,26 @@ export function NetWorthChart({
               axisLine={false}
               tickFormatter={compactUsd}
               width={48}
-              domain={["auto", (dataMax: number) => Math.max(dataMax, goalValue * 1.05)]}
+              domain={yDomain}
             />
             <Tooltip
               contentStyle={tooltipStyle}
+              labelFormatter={(t) => fmtLabel(Number(t))}
               formatter={(value) => [usd.format(Number(value)), "Net worth"]}
             />
-            <ReferenceLine
-              y={goalValue}
-              stroke={TARGET}
-              strokeDasharray="6 4"
-              label={{
-                value: `Goal ${compactUsd(goalValue)}`,
-                position: "insideTopRight",
-                fill: TARGET,
-                fontSize: 11,
-              }}
-            />
+            {range !== "3M" && (
+              <ReferenceLine
+                y={goalValue}
+                stroke={TARGET}
+                strokeDasharray="6 4"
+                label={{
+                  value: `Goal ${compactUsd(goalValue)}`,
+                  position: "insideTopRight",
+                  fill: TARGET,
+                  fontSize: 11,
+                }}
+              />
+            )}
             <Line
               type="monotone"
               dataKey="netWorth"
@@ -100,6 +155,7 @@ export function NetWorthChart({
               strokeWidth={2}
               dot={false}
               activeDot={{ r: 4 }}
+              isAnimationActive={false}
             />
           </LineChart>
         </ResponsiveContainer>

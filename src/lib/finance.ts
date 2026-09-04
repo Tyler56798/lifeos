@@ -36,3 +36,26 @@ export const usd = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
 });
+
+// The ET calendar day a net-worth capture represents: anything before 03:00
+// ET belongs to the day that just ended (the nightly cron runs 00:10 ET).
+// Matches the SQL backfill in migration 0025.
+export function snapshotAsOf(now: Date): string {
+  return new Date(now.getTime() - 3 * 3600 * 1000).toLocaleDateString("en-CA", {
+    timeZone: "America/New_York",
+  });
+}
+
+// First and last ET calendar days of the month containing `day` (YYYY-MM-DD).
+export function monthBounds(day: string): { start: string; end: string } {
+  const [y, m] = day.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { start: `${day.slice(0, 7)}-01`, end: `${day.slice(0, 7)}-${String(last).padStart(2, "0")}` };
+}
+
+// Last day of the month before the one containing `day`.
+export function prevMonthEnd(day: string): string {
+  const [y, m] = day.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1, 0));
+  return d.toISOString().slice(0, 10);
+}

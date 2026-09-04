@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getOwner } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { recomputeIouBalances } from "@/lib/iou";
 
 // Split a transaction N ways, or by named allocations.
-// Outflow (charge): my share gets expensed under the chosen category, the
-// friends' remainder lands in the 'Friends owe me' receivable. With
-// allocations ([{name, amount}]) each person's portion is itemized so
-// repayments can be matched and cleared per person.
+// Outflow (charge): the full charge stays the owner's expense (2026-09-04
+// model); my_share / allocations only record who owes what, and the IOU list
+// (lib/iou) derives the friends' portion from them until the owner clicks Paid.
 // Inflow (income, e.g. couch sale on Venmo): my share counts as income, the
 // rest lands in the 'I owe roommate' payable until the Zelle back reconciles.
 type Allocation = { name: string; amount: number };
@@ -91,37 +91,7 @@ export async function POST(request: Request) {
     .eq("id", tx.id);
   if (txErr) return NextResponse.json({ error: txErr.message }, { status: 500 });
 
-  const { data: recv } = await admin
-    .from("accounts")
-    .select("id, current_value, metadata")
-    .eq("user_id", user.id)
-    .eq("name", "Friends owe me")
-    .maybeSingle();
-  if (recv) {
-    const meta = (recv.metadata ?? {}) as { applied?: string[] } & Record<string, unknown>;
-    const applied = new Set(meta.applied ?? []);
-    // Re-splitting (or splitting a charge already fronted in full) adjusts by
-    // the difference between the new friends' portion and what was applied.
-    const oldPortion = applied.has(tx.plaid_transaction_id)
-      ? amount - Number(tx.my_share ?? 0)
-      : 0;
-    const delta = Number((friendsPortion - oldPortion).toFixed(2));
-    if (delta !== 0) {
-      applied.add(tx.plaid_transaction_id);
-      const newValue = Math.max(0, Number(recv.current_value) + delta);
-      await admin
-        .from("accounts")
-        .update({
-          current_value: newValue,
-          last_updated: new Date().toISOString(),
-          metadata: { ...meta, applied: [...applied] },
-        })
-        .eq("id", recv.id);
-      await admin
-        .from("account_snapshots")
-        .insert({ user_id: user.id, account_id: recv.id, value: newValue });
-    }
-  }
+  await recomputeIouBalances(admin, user.id);
 
   return NextResponse.json({ ok: true, my_share: myShare, friends_portion: friendsPortion });
 }

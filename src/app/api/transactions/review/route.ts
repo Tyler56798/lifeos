@@ -45,13 +45,9 @@ export async function POST(request: Request) {
   // marks the transaction reviewed WITHOUT the receivable/payable side effects,
   // so a "walmart → Friends owe me" rule would silently drop future Walmart
   // charges from both the budget and the tab.
-  const { RECEIVABLES, PAYABLES } = await import("@/lib/plaid");
-  const iouCategories = new Set(
-    [
-      ...RECEIVABLES.flatMap((r) => [r.chargeCategory, r.repayCategory]),
-      ...PAYABLES.map((p) => p.repayCategory),
-    ]
-  );
+  const { PAYABLES } = await import("@/lib/plaid");
+  const { IOU_CATEGORIES, recomputeIouBalances } = await import("@/lib/iou");
+  const iouCategories = new Set([...IOU_CATEGORIES, ...PAYABLES.map((p) => p.repayCategory)]);
   const matcher = (tx.merchant ?? tx.name ?? "").toLowerCase().trim();
   if (matcher && !(category && iouCategories.has(category))) {
     await admin
@@ -136,61 +132,9 @@ export async function POST(request: Request) {
     }
   }
 
-  // Receivables (parents, friends): fronted charges add to the matching
-  // "... owe me" account; repayment inflows (or un-marking) subtract.
-  // Idempotent via metadata.applied.
-  for (const cfg of RECEIVABLES) {
-    const { data: recv } = await admin
-      .from("accounts")
-      .select("id, current_value, metadata")
-      .eq("user_id", user.id)
-      .eq("name", cfg.account)
-      .maybeSingle();
-    if (!recv) continue;
-
-    const meta = (recv.metadata ?? {}) as { applied?: string[] } & Record<string, unknown>;
-    const applied = new Set(meta.applied ?? []);
-    const txKey = tx.plaid_transaction_id;
-    const amt = Number(tx.amount);
-    let newValue: number | null = null;
-
-    if (category === cfg.chargeCategory && amt > 0 && !applied.has(txKey)) {
-      applied.add(txKey);
-      newValue = Number(recv.current_value) + amt;
-    } else if (category === cfg.chargeCategory && amt > 0 && before?.my_share != null) {
-      // Unsplit of a fronted charge: my old share goes back onto the tab.
-      newValue = Number(recv.current_value) + Number(before.my_share);
-    } else if (category !== cfg.chargeCategory && applied.has(txKey)) {
-      // Subtract what was actually still owed: the unsettled allocations when
-      // the split was named (settled portions already left the tab), else the
-      // full amount or the friends' portion (amount − old my_share).
-      const oldAllocs = (before?.split_allocations ?? null) as
-        | { amount: number; settled?: boolean }[]
-        | null;
-      const owedPortion = oldAllocs?.length
-        ? oldAllocs.reduce((s, a) => s + (a.settled ? 0 : Number(a.amount)), 0)
-        : amt - Number(before?.my_share ?? 0);
-      applied.delete(txKey);
-      newValue = Math.max(0, Number(recv.current_value) - owedPortion);
-    } else if (category === cfg.repayCategory && amt < 0) {
-      // Their Venmo/Zelle marked manually as payback — treat as repayment
-      newValue = Math.max(0, Number(recv.current_value) - Math.abs(amt));
-    }
-
-    if (newValue !== null) {
-      await admin
-        .from("accounts")
-        .update({
-          current_value: newValue,
-          last_updated: new Date().toISOString(),
-          metadata: { ...meta, applied: [...applied] },
-        })
-        .eq("id", recv.id);
-      await admin
-        .from("account_snapshots")
-        .insert({ user_id: user.id, account_id: recv.id, value: newValue });
-    }
-  }
+  // Receivables (parents, friends) are derived from the transactions
+  // themselves (lib/iou): re-sync the "... owe me" balances after any change.
+  await recomputeIouBalances(admin, user.id);
 
   return NextResponse.json({ ok: true });
 }

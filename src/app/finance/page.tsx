@@ -6,13 +6,15 @@ import { getShellData } from "@/lib/shell-data";
 import { PlaidLinkButton, SyncButton } from "@/components/plaid-link-button";
 import { ReceivableNotice } from "@/components/receivable-notice";
 import { NetWorthChart, MonthlyBars } from "@/components/charts";
-import { netWorthTotals, isStale, usd, type Account } from "@/lib/finance";
+import { FinanceTiles, type Line } from "@/components/finance-tiles";
+import { IouCard } from "@/components/iou-card";
+import { IOU_PARTIES, iouTotals, loadIouItems, type IouParty } from "@/lib/iou";
+import { netWorthTotals, isStale, usd, prevMonthEnd, type Account } from "@/lib/finance";
 
 export const dynamic = "force-dynamic";
 
-function monthStartET(): string {
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  return today.slice(0, 7) + "-01";
+function todayET(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 }
 
 export default async function FinancePage() {
@@ -22,10 +24,12 @@ export default async function FinancePage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const monthStart = monthStartET();
+  const today = todayET();
+  const monthStart = today.slice(0, 7) + "-01";
+  const lastMonthEnd = prevMonthEnd(today); // "NW change" baseline day
   const [
     { data: accounts },
-    { data: tasks },
+    ,
     { data: features },
     { data: chat },
     { data: budgets },
@@ -34,6 +38,7 @@ export default async function FinancePage() {
     { data: monthSnaps },
     { data: plaidItems },
     { count: unreviewedCount },
+    iouItems,
   ] = await Promise.all([
     supabase
       .from("accounts")
@@ -63,14 +68,14 @@ export default async function FinancePage() {
       .order("monthly_limit", { ascending: false, nullsFirst: false }),
     supabase
       .from("transactions")
-      .select("amount, budget_category, my_share")
+      .select("id, date, name, merchant, amount, budget_category")
       .gte("date", monthStart)
-      .gt("amount", 0),
-    supabase.from("income_events").select("amount, date"),
+      .order("date", { ascending: false }),
+    supabase.from("income_events").select("amount, date, source"),
     supabase
       .from("net_worth_snapshots")
-      .select("net_worth, captured_at")
-      .order("captured_at"),
+      .select("net_worth, as_of, captured_at")
+      .order("as_of"),
     supabase
       .from("plaid_items")
       .select("id, institution_name, last_synced")
@@ -79,67 +84,74 @@ export default async function FinancePage() {
       .from("transactions")
       .select("id", { count: "exact", head: true })
       .eq("reviewed", false),
+    loadIouItems(supabase, user.id),
   ]);
 
   const allIncome = monthIncome ?? [];
   const allSnaps = monthSnaps ?? [];
-  const incomeMTD = allIncome
-    .filter((r) => r.date >= monthStart)
-    .reduce((s, r) => s + Number(r.amount), 0);
-  // Only behavior='expense' categories count toward spending; transfers,
-  // passthroughs (rent received, friends payback), business, and refunds don't.
-  const expenseCategories = new Set(
-    (budgets ?? []).filter((b) => b.behavior === "expense").map((b) => b.category)
-  );
+  const incomeRows = allIncome.filter((r) => r.date >= monthStart);
+  const incomeMTD = incomeRows.reduce((s, r) => s + Number(r.amount), 0);
+  const incomeDetail = {
+    rows: incomeRows
+      .slice()
+      .sort((a, b) => (a.date < b.date ? 1 : -1))
+      .map((r): Line => ({ date: String(r.date), label: String(r.source ?? "income"), amount: Number(r.amount) })),
+  };
+
+  // Expenses (2026-09-04 model): every charge in an expense category counts in
+  // full — including charges fronted for parents/friends ("... owe me",
+  // behavior iou_charge). Their repayments ("... payback", iou_payback) come
+  // back OFF this month's expenses when they arrive. Transfers, passthroughs,
+  // business, refunds (excluded) and income never count.
+  const behaviorOf = new Map((budgets ?? []).map((b) => [b.category, b.behavior as string]));
   const spendByCategory = new Map<string, number>();
+  const itemsByCategory = new Map<string, Line[]>();
+  const paybackLines: Line[] = [];
+  const uncategorizedLines: Line[] = [];
   let variableSpend = 0;
+  let paybacks = 0;
   let uncategorizedSpend = 0;
   for (const t of monthTx ?? []) {
-    // Split charges count only my share; the rest is in 'Friends owe me'
-    const spend = Number(t.my_share ?? t.amount);
-    if (t.budget_category && expenseCategories.has(t.budget_category)) {
-      spendByCategory.set(
-        t.budget_category,
-        (spendByCategory.get(t.budget_category) ?? 0) + spend
-      );
-      variableSpend += spend;
-    } else if (!t.budget_category) {
-      uncategorizedSpend += spend;
+    const amt = Number(t.amount);
+    const line: Line = { date: String(t.date), label: t.merchant ?? t.name ?? "Unknown", amount: amt };
+    const behavior = t.budget_category ? behaviorOf.get(t.budget_category) : undefined;
+    if (amt > 0) {
+      if (t.budget_category && (behavior === "expense" || behavior === "iou_charge")) {
+        spendByCategory.set(t.budget_category, (spendByCategory.get(t.budget_category) ?? 0) + amt);
+        itemsByCategory.set(t.budget_category, [...(itemsByCategory.get(t.budget_category) ?? []), line]);
+        variableSpend += amt;
+      } else if (!t.budget_category) {
+        uncategorizedSpend += amt;
+        uncategorizedLines.push(line);
+      }
+    } else if (amt < 0 && behavior === "iou_payback") {
+      paybacks += -amt;
+      paybackLines.push(line);
     }
   }
   // Fixed budgets (rent) count as their flat monthly amount, never from
   // transactions — the owner fronts the full check and is repaid.
-  const fixedSpend = (budgets ?? [])
-    .filter((b) => b.behavior === "fixed")
-    .reduce((s, b) => s + Number(b.monthly_limit ?? 0), 0);
-  const expensesMTD = variableSpend + fixedSpend;
-  const thisMonthSnaps = allSnaps.filter((s) => String(s.captured_at) >= monthStart);
-  const nwChangeMTD =
-    thisMonthSnaps.length >= 2
-      ? Number(thisMonthSnaps[thisMonthSnaps.length - 1].net_worth) -
-        Number(thisMonthSnaps[0].net_worth)
-      : null;
+  const fixedBudgets = (budgets ?? []).filter((b) => b.behavior === "fixed");
+  const fixedSpend = fixedBudgets.reduce((s, b) => s + Number(b.monthly_limit ?? 0), 0);
+  const expensesMTD = variableSpend + fixedSpend - paybacks;
+  const expenseDetail = {
+    categories: [...spendByCategory.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, amount]) => ({ name, amount, items: itemsByCategory.get(name) ?? [] })),
+    fixed: fixedBudgets.map((b) => ({ name: b.category, amount: Number(b.monthly_limit ?? 0) })),
+    paybacks: paybackLines,
+    uncategorized: uncategorizedLines,
+  };
 
   // ---- Chart datasets ----
-  // One point per day (last snapshot of the day)
+  // One point per as_of day (the ET day each snapshot closes).
   const byDay = new Map<string, number>();
-  for (const s of allSnaps) {
-    byDay.set(String(s.captured_at).slice(0, 10), Number(s.net_worth));
-  }
+  for (const s of allSnaps) byDay.set(String(s.as_of), Number(s.net_worth));
   const dayKeys = [...byDay.keys()].sort();
-  const spanDays =
-    dayKeys.length >= 2
-      ? (new Date(dayKeys[dayKeys.length - 1]).getTime() - new Date(dayKeys[0]).getTime()) / 86400000
-      : 0;
-  const fmtDay = (d: string) => {
-    const dt = new Date(d + "T12:00:00");
-    if (spanDays > 200) {
-      // "Sep '22" — apostrophe so the year never reads as a day-of-month
-      return `${dt.toLocaleDateString("en-US", { month: "short" })} '${String(dt.getFullYear()).slice(2)}`;
-    }
-    return dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  };
-  const nwPoints = dayKeys.map((d) => ({ date: fmtDay(d), netWorth: byDay.get(d)! }));
+  const nwPoints = dayKeys.map((d) => ({
+    t: new Date(d + "T12:00:00-04:00").getTime(),
+    netWorth: byDay.get(d)!,
+  }));
 
   // Exponential-pace projection toward the $100k goal: fit ln(net worth) over
   // the last ~2 years so compounding growth (not the 4-year average) sets the
@@ -218,72 +230,88 @@ export default async function FinancePage() {
     .slice(-12)
     .map(([m, v]) => ({ month: fmtMonth(m), value: v }));
 
-  // Receivables (parents, friends): itemized breakdown + pending confirmations
-  type RecvMeta = {
+  // Receivables (parents, friends): derived from unsettled transactions
+  // (lib/iou), cleared by hand from the IOU cards.
+  const iouByParty = iouTotals(iouItems);
+  const receivableCards = (Object.keys(IOU_PARTIES) as IouParty[]).map((party) => ({
+    party,
+    title: IOU_PARTIES[party].account,
+    repayCategory: IOU_PARTIES[party].repayCategory,
+    total: iouByParty[party],
+    items: iouItems.filter((i) => i.party === party),
+  }));
+
+  // Payable (roommate): still the stored-balance model with a detected
+  // settlement banner (income splits are rare).
+  type PayMeta = {
     applied?: string[];
-    pending_clear?: {
-      tx_id: string;
-      amount: number;
-      date: string;
-      label: string;
-      person?: string;
-      portion?: number;
-    };
+    pending_clear?: { tx_id: string; amount: number; date: string; label: string };
   };
-  type Alloc = { name: string; amount: number; settled?: boolean };
-  const buildIouSection = async (name: string) => {
+  const buildPayableSection = async (name: string) => {
     const account = (accounts ?? []).find((a) => a.name === name);
     if (!account) return null;
-    const meta = (account.metadata ?? {}) as RecvMeta;
+    const meta = (account.metadata ?? {}) as PayMeta;
     if (Number(account.current_value) <= 0 && !meta.pending_clear) return null;
     const appliedIds = meta.applied ?? [];
     const { data: items } = appliedIds.length
       ? await supabase
           .from("transactions")
-          .select("id, date, merchant, name, amount, my_share, split_allocations")
+          .select("id, date, merchant, name, amount, my_share")
           .in("plaid_transaction_id", appliedIds)
           .order("date", { ascending: false })
       : { data: [] };
-    // Per item, the amount actually owed: unsettled named allocations when the
-    // split was itemized by person; else full amount, or the others' portion
-    // when the transaction was split evenly (|amount| − |my_share|).
-    const withOwed = (items ?? []).map((t) => {
-      const allocs = ((t.split_allocations ?? null) as Alloc[] | null)?.filter((a) => !a.settled);
-      return {
-        ...t,
-        owed: allocs?.length
-          ? allocs.reduce((s, a) => s + Number(a.amount), 0)
-          : Math.abs(Number(t.amount)) - Math.abs(Number(t.my_share ?? 0)),
-        people: allocs?.map((a) => a.name) ?? [],
-      };
-    });
-    // Per-person subtotals across the tab; unnamed portions group as "unnamed".
-    const byPerson = new Map<string, number>();
-    for (const t of withOwed) {
-      const allocs = ((t.split_allocations ?? null) as Alloc[] | null)?.filter((a) => !a.settled);
-      if (allocs?.length) {
-        for (const a of allocs) byPerson.set(a.name, (byPerson.get(a.name) ?? 0) + Number(a.amount));
-      } else if (t.owed > 0) {
-        byPerson.set("unnamed", (byPerson.get("unnamed") ?? 0) + t.owed);
-      }
-    }
     return {
       name,
       value: Number(account.current_value),
       meta,
-      items: withOwed,
-      people: [...byPerson.entries()].sort((a, b) => b[1] - a[1]),
+      items: (items ?? []).map((t) => ({
+        ...t,
+        owed: Math.abs(Number(t.amount)) - Math.abs(Number(t.my_share ?? 0)),
+      })),
     };
   };
-  const receivableSections = (
-    await Promise.all(["Parents owe me", "Friends owe me"].map(buildIouSection))
-  ).filter((s) => s !== null);
-  const payableSections = (await Promise.all(["I owe roommate"].map(buildIouSection))).filter(
+  const payableSections = (await Promise.all(["I owe roommate"].map(buildPayableSection))).filter(
     (s) => s !== null
   );
 
   const accountList = (accounts ?? []) as Account[];
   const totals = netWorthTotals(accountList);
+
+  // NW change = live net worth vs the previous month's last snapshot day
+  // (owner definition 2026-09-04: months cut at their last day). The panel
+  // attributes it per account from that night's account_snapshots.
+  const baselineSnap = allSnaps.find((s) => String(s.as_of) === lastMonthEnd) ?? null;
+  const nwChange = baselineSnap ? totals.netWorth - Number(baselineSnap.net_worth) : null;
+  const nwRows: { name: string; from: number; to: number; delta: number }[] = [];
+  if (baselineSnap) {
+    const capturedAt = new Date(String(baselineSnap.captured_at));
+    const { data: baseRows } = await supabase
+      .from("account_snapshots")
+      .select("account_id, value, captured_at")
+      .gte("captured_at", new Date(capturedAt.getTime() - 36 * 3600 * 1000).toISOString())
+      .lte("captured_at", new Date(capturedAt.getTime() + 60 * 1000).toISOString())
+      .order("captured_at", { ascending: false });
+    const baseByAccount = new Map<string, number>();
+    for (const r of baseRows ?? []) {
+      if (!baseByAccount.has(r.account_id)) baseByAccount.set(r.account_id, Number(r.value));
+    }
+    for (const a of accountList) {
+      const from = baseByAccount.get(a.id) ?? 0;
+      const to = Number(a.current_value);
+      const sign = a.type === "liability" ? -1 : 1;
+      const delta = sign * (to - from);
+      if (Math.abs(delta) >= 1) nwRows.push({ name: a.display_name ?? a.name, from, to, delta });
+    }
+    nwRows.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+  }
+  const nwDetail = {
+    since: baselineSnap
+      ? new Date(lastMonthEnd + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })
+      : null,
+    baseline: baselineSnap ? Number(baselineSnap.net_worth) : null,
+    current: totals.netWorth,
+    rows: nwRows,
+  };
   const assets = accountList.filter((a) => a.type === "asset" && !a.hidden);
   const liabilities = accountList.filter((a) => a.type === "liability" && !a.hidden);
   const chatMessages = (chat ?? []).reverse() as {
@@ -341,50 +369,14 @@ export default async function FinancePage() {
                 </p>
               )}
             </div>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div
-                className="rounded-xl p-4"
-                style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.18)" }}
-              >
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/70">
-                  Income this month
-                </p>
-                <p className="mt-1 text-2xl font-semibold tabular-nums">{usd.format(incomeMTD)}</p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/15">
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${Math.min(100, (incomeMTD / 10000) * 100)}%`,
-                      background: "#46c08a",
-                    }}
-                  />
-                </div>
-                <p className="mt-1 text-xs text-white/60">
-                  {Math.min(100, Math.round((incomeMTD / 10000) * 100))}% of{" "}
-                  <span>$10,000</span>
-                </p>
-              </div>
-              <div
-                className="rounded-xl p-4"
-                style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.18)" }}
-              >
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/70">
-                  Expenses this month
-                </p>
-                <p className="mt-1 text-2xl font-semibold tabular-nums">{usd.format(expensesMTD)}</p>
-                <p className="mt-1 text-xs text-white/60">budgeted categories</p>
-              </div>
-              <div
-                className="rounded-xl p-4"
-                style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.18)" }}
-              >
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/70">NW change</p>
-                <p className="mt-1 text-2xl font-semibold tabular-nums">
-                  {nwChangeMTD == null ? "—" : usd.format(nwChangeMTD)}
-                </p>
-                <p className="mt-1 text-xs text-white/60">this month</p>
-              </div>
-            </div>
+            <FinanceTiles
+              incomeMTD={incomeMTD}
+              expensesMTD={expensesMTD}
+              nwChange={nwChange}
+              income={incomeDetail}
+              expenses={expenseDetail}
+              nw={nwDetail}
+            />
           </div>
         </section>
 
@@ -429,86 +421,71 @@ export default async function FinancePage() {
           </div>
         </FinCategory>
 
-        {receivableSections.length + payableSections.length > 0 && (
-          <FinCategory name="IOUs">
-            <div className="grid gap-4 sm:grid-cols-2">
-              {[
-                ...receivableSections.map((r) => ({ ...r, direction: "in" as const })),
-                ...payableSections.map((r) => ({ ...r, direction: "out" as const })),
-              ].map((r) => (
-                <div key={r.name} className="rounded-xl p-5" style={{ border: `1px solid ${HAIRLINE}` }}>
-                  <div className="mb-3 flex items-baseline justify-between">
-                    <p className="text-sm font-semibold" style={{ color: INK }}>
-                      {r.name}
-                    </p>
-                    <span
-                      className="text-lg font-semibold tabular-nums"
-                      style={{ color: r.direction === "out" ? "#c14444" : INK }}
-                    >
-                      {r.direction === "out" && r.value > 0 ? "−" : ""}
-                      {usd.format(r.value)}
-                    </span>
-                  </div>
-                  {r.meta.pending_clear && (
-                    <div className="mb-3">
-                      <ReceivableNotice
-                        amount={r.meta.pending_clear.amount}
-                        label={r.meta.pending_clear.label}
-                        date={r.meta.pending_clear.date}
-                        owed={r.meta.pending_clear.portion ?? r.value}
-                        account={r.name}
-                        direction={r.direction}
-                        person={r.meta.pending_clear.person}
-                      />
-                    </div>
-                  )}
-                  {"people" in r &&
-                    r.people.filter(([p]) => p !== "unnamed").length > 0 && (
-                      <div className="mb-3 flex flex-wrap gap-1.5">
-                        {r.people.map(([p, total]) => (
-                          <span
-                            key={p}
-                            className="rounded-full px-2 py-0.5 text-xs tabular-nums"
-                            style={{ background: "#f1f2f3", color: p === "unnamed" ? SUB : INK }}
-                          >
-                            {p === "unnamed" ? "unassigned" : p} · {usd.format(total)}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  {r.items.length ? (
-                    <ul className="space-y-1.5">
-                      {r.items.map((t) => (
-                        <li key={t.id} className="flex items-baseline gap-2 text-sm">
-                          <span className="w-20 shrink-0 text-xs" style={{ color: SUB }}>
-                            {t.date}
-                          </span>
-                          <span className="truncate" style={{ color: INK }}>
-                            {t.merchant ?? t.name ?? "Unknown"}
-                            {t.people.length > 0 && (
-                              <span className="ml-1.5 text-xs" style={{ color: SUB }}>
-                                {t.people.join(", ")}
-                              </span>
-                            )}
-                          </span>
-                          <span className="ml-auto shrink-0 tabular-nums" style={{ color: "#3c4043" }}>
-                            {usd.format(t.owed)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-xs" style={{ color: SUB }}>
-                      {r.direction === "in"
-                        ? "Mark fronted charges in the transaction reviewer to itemize them here."
-                        : "Split a shared income inflow in the reviewer to itemize it here."}
-                    </p>
-                  )}
+        <FinCategory name="IOUs">
+          <p className="mb-3 text-xs" style={{ color: SUB }}>
+            Charges you fronted count as your expenses when they happen. When the money comes back,
+            file the inflow as &ldquo;… payback&rdquo; (it comes off that month&apos;s expenses) and tap
+            Paid here.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {receivableCards.map((c) => (
+              <IouCard
+                key={c.party}
+                party={c.party}
+                title={c.title}
+                total={c.total}
+                items={c.items}
+                repayCategory={c.repayCategory}
+              />
+            ))}
+            {payableSections.map((r) => (
+              <div key={r.name} className="rounded-xl p-5" style={{ border: `1px solid ${HAIRLINE}` }}>
+                <div className="mb-3 flex items-baseline justify-between">
+                  <p className="text-sm font-semibold" style={{ color: INK }}>
+                    {r.name}
+                  </p>
+                  <span className="text-lg font-semibold tabular-nums" style={{ color: "#c14444" }}>
+                    {r.value > 0 ? "−" : ""}
+                    {usd.format(r.value)}
+                  </span>
                 </div>
-              ))}
-            </div>
-          </FinCategory>
-        )}
+                {r.meta.pending_clear && (
+                  <div className="mb-3">
+                    <ReceivableNotice
+                      amount={r.meta.pending_clear.amount}
+                      label={r.meta.pending_clear.label}
+                      date={r.meta.pending_clear.date}
+                      owed={r.value}
+                      account={r.name}
+                      direction="out"
+                    />
+                  </div>
+                )}
+                {r.items.length ? (
+                  <ul className="space-y-1.5">
+                    {r.items.map((t) => (
+                      <li key={t.id} className="flex items-baseline gap-2 text-sm">
+                        <span className="w-20 shrink-0 text-xs" style={{ color: SUB }}>
+                          {t.date}
+                        </span>
+                        <span className="truncate" style={{ color: INK }}>
+                          {t.merchant ?? t.name ?? "Unknown"}
+                        </span>
+                        <span className="ml-auto shrink-0 tabular-nums" style={{ color: "#3c4043" }}>
+                          {usd.format(t.owed)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs" style={{ color: SUB }}>
+                    Split a shared income inflow in the reviewer to itemize it here.
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </FinCategory>
 
         <FinCategory
           name="Connected Banks"
@@ -554,7 +531,12 @@ export default async function FinancePage() {
           <div className="rounded-xl p-5" style={{ border: `1px solid ${HAIRLINE}` }}>
             <div className="space-y-3">
               {(budgets ?? [])
-                .filter((b) => b.behavior === "fixed" || b.behavior === "expense")
+                .filter(
+                  (b) =>
+                    b.behavior === "fixed" ||
+                    b.behavior === "expense" ||
+                    (b.behavior === "iou_charge" && (spendByCategory.get(b.category) ?? 0) > 0)
+                )
                 .map((b) => {
                   const limit = b.monthly_limit == null ? null : Number(b.monthly_limit);
                   if (b.behavior === "fixed") {
@@ -619,6 +601,12 @@ export default async function FinancePage() {
                     </Link>
                   </span>
                   <span style={{ color: SUB }}>{usd.format(uncategorizedSpend)}</span>
+                </div>
+              )}
+              {paybacks > 0 && (
+                <div className="flex items-baseline justify-between text-sm">
+                  <span style={{ color: SUB }}>Paid back to you (parents / friends)</span>
+                  <span style={{ color: "#189a5c" }}>−{usd.format(paybacks)}</span>
                 </div>
               )}
               <div

@@ -134,8 +134,14 @@ function groupCategories(categories: Category[]) {
   const expense = categories
     .filter((c) => c.behavior === "expense" || c.behavior === "fixed")
     .map((c) => c.category);
+  // "X owe me" = a charge you fronted (counts as your expense until paid);
+  // "X payback" = their money coming in (reduces this month's expenses).
+  const iou = categories
+    .filter((c) => c.behavior === "iou_charge" || c.behavior === "iou_payback")
+    .map((c) => c.category)
+    .sort();
   const other = categories.filter((c) => c.behavior === "excluded").map((c) => c.category);
-  return { income, expense, other };
+  return { income, expense, iou, other };
 }
 
 export function TransactionList({
@@ -273,6 +279,13 @@ export function TransactionList({
               </option>
             ))}
           </optgroup>
+          <optgroup label="IOUs">
+            {groupCategories(categories).iou.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </optgroup>
           <optgroup label="Other">
             {groupCategories(categories).other.map((c) => (
               <option key={c} value={c}>
@@ -380,7 +393,7 @@ export function TransactionList({
             title={
               t.amount < 0
                 ? "Split shared income — the others' cut moves to 'I owe roommate'"
-                : "Split this charge — the friends' share moves to 'Friends owe me'"
+                : "Split this charge — the others' share shows up on the IOU list until you mark it paid"
             }
             className="rounded-md border border-[#d9d9d9] px-2 py-1 text-xs text-[#565b60] hover:border-[#9aa0a6] hover:text-[#17181a] disabled:opacity-40"
           >
@@ -563,6 +576,18 @@ export function TransactionList({
                 ))}
               </div>
             </div>
+            {groups.iou.length > 0 && (
+              <div>
+                <p className="mb-1.5 text-[11px] uppercase tracking-wider text-[#6b7075]">
+                  IOUs <span className="normal-case tracking-normal">· &ldquo;owe me&rdquo; = you fronted it · &ldquo;payback&rdquo; = they paid you</span>
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {groups.iou.map((c) => (
+                    <CategoryButton key={c} c={c} />
+                  ))}
+                </div>
+              </div>
+            )}
             <div>
               <p className="mb-1.5 text-[11px] uppercase tracking-wider text-[#6b7075]">
                 Other

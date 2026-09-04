@@ -1,73 +1,45 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {
+  disablePush,
+  ensurePushSubscription,
+  readPushState,
+  type PushState,
+} from "@/lib/push-client";
 
-function b64ToUint8(base64: string) {
-  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
-  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
-  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
-}
-
-type State = "unsupported" | "off" | "on" | "busy" | "denied";
+type State = PushState | "busy";
 
 // Lives in the bell dropdown: enables/disables Web Push on this device.
+// The silent reconcile in ServiceWorkerRegistrar keeps a granted device
+// subscribed; this button is the explicit on/off (off sets an opt-out).
 export function PushToggle() {
   const [state, setState] = useState<State>("busy");
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    (async () => {
-      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-        setState("unsupported");
-        return;
-      }
-      if (Notification.permission === "denied") {
-        setState("denied");
-        return;
-      }
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription();
-      setState(sub ? "on" : "off");
-    })().catch(() => setState("unsupported"));
+    readPushState()
+      .then(setState)
+      .catch(() => setState("unsupported"));
   }, []);
 
   async function enable() {
     setState("busy");
+    setError(null);
     try {
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        setState(permission === "denied" ? "denied" : "off");
-        return;
-      }
-      const { publicKey } = await fetch("/api/push/subscribe").then((r) => r.json());
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: b64ToUint8(publicKey),
-      });
-      const res = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(sub.toJSON()),
-      });
-      setState(res.ok ? "on" : "off");
-    } catch {
+      setState(await ensurePushSubscription({ interactive: true }));
+    } catch (err) {
+      console.error("[push] enable failed:", err);
+      setError(err instanceof Error ? err.message : "Could not subscribe");
       setState("off");
     }
   }
 
   async function disable() {
     setState("busy");
+    setError(null);
     try {
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription();
-      if (sub) {
-        await fetch("/api/push/subscribe", {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ endpoint: sub.endpoint }),
-        });
-        await sub.unsubscribe();
-      }
+      await disablePush();
       setState("off");
     } catch {
       setState("on");
@@ -89,21 +61,33 @@ export function PushToggle() {
     );
   }
   return (
-    <button
-      onClick={state === "on" ? disable : enable}
-      disabled={state === "busy"}
-      className="w-full rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40"
-      style={
-        state === "on"
-          ? { background: "#f4f5f6", color: "#17181a", border: "1px solid #e9e9e9" }
-          : { background: "#ee5f33", color: "#fff", border: "1px solid #ee5f33" }
-      }
-    >
-      {state === "busy"
-        ? "…"
-        : state === "on"
-          ? "Push on for this device — tap to turn off"
-          : "Enable push nags on this device"}
-    </button>
+    <div>
+      <button
+        onClick={state === "on" ? disable : enable}
+        disabled={state === "busy"}
+        className="w-full rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40"
+        style={
+          state === "on"
+            ? { background: "#f4f5f6", color: "#17181a", border: "1px solid #e9e9e9" }
+            : { background: "#ee5f33", color: "#fff", border: "1px solid #ee5f33" }
+        }
+      >
+        {state === "busy"
+          ? "…"
+          : state === "on"
+            ? "Push on for this device — tap to turn off"
+            : "Enable push nags on this device"}
+      </button>
+      {state === "on" && (
+        <p className="mt-1 text-[11px]" style={{ color: "#9aa0a6" }}>
+          Stays on: the app re-subscribes itself every time you open it.
+        </p>
+      )}
+      {error && (
+        <p className="mt-1 text-[11px]" style={{ color: "#d64848" }}>
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

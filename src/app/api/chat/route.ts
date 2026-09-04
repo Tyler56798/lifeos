@@ -919,17 +919,42 @@ async function runTool(
     const accountName = label.toLowerCase().startsWith("earmarked")
       ? label
       : `Earmarked: ${label}`;
+    // Preserve the recurring flag + clear history on re-arm (a previous
+    // version wiped them, which silently disabled the monthly rent re-arm).
+    const { data: existing } = await admin
+      .from("accounts")
+      .select("metadata")
+      .eq("user_id", userId)
+      .eq("name", accountName)
+      .maybeSingle();
+    const prior = (existing?.metadata ?? {}) as {
+      auto_clear?: Record<string, unknown>;
+      cleared_history?: { cleared_at: string; cleared_by: string }[];
+    } & Record<string, unknown>;
+    const isRent = /rent/i.test(label);
     const metadata =
       amount > 0
         ? {
+            ...prior,
             auto_clear: {
-              pattern: String(input.match_pattern ?? "check"),
+              ...(prior.auto_clear ?? {}),
+              pattern: String(input.match_pattern ?? prior.auto_clear?.pattern ?? "check"),
               amount,
               tolerance: 5,
-              category: /rent/i.test(label) ? "Rent" : null,
+              category: isRent ? "Rent" : (prior.auto_clear?.category ?? null),
+              recur: prior.auto_clear?.recur ?? (isRent ? "monthly" : undefined),
             },
+            cleared_at: undefined,
           }
-        : {};
+        : {
+            // Zeroed by hand = cleared this cycle; keep auto_clear so it re-arms.
+            ...prior,
+            cleared_at: new Date().toISOString(),
+            cleared_history: [
+              ...(prior.cleared_history ?? []),
+              { cleared_at: new Date().toISOString(), cleared_by: "owner" },
+            ],
+          };
     const { data: acct, error } = await admin
       .from("accounts")
       .upsert(
@@ -1035,7 +1060,7 @@ export async function POST(request: Request) {
     .eq("user_id", user.id)
     .neq("status", "done")
     .order("created_at", { ascending: false })
-    .limit(20);
+    .limit(100);
   const [{ data: stackRows }, { data: intakeRows }, water] = await Promise.all([
     admin.from("compounds").select("*").eq("user_id", user.id).eq("active", true),
     admin

@@ -10,16 +10,19 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  if (!event.data) return;
   let data = {};
-  try {
-    data = event.data.json();
-  } catch {
-    data = { body: event.data.text() };
+  if (event.data) {
+    try {
+      data = event.data.json();
+    } catch {
+      data = { body: event.data.text() };
+    }
   }
+  // Always show something: a silent push under userVisibleOnly lets the
+  // browser count a strike against the site and eventually revoke push.
   event.waitUntil(
     self.registration.showNotification(data.title ?? "LifeOS", {
-      body: data.body ?? "",
+      body: data.body ?? "Open LifeOS",
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
       // Same tag replaces the earlier nag instead of stacking; renotify still buzzes.
@@ -29,6 +32,37 @@ self.addEventListener("push", (event) => {
     })
   );
 });
+
+// The push service rotated or expired this device's subscription. Re-subscribe
+// with the same key and tell the server, so the owner never has to re-tap.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      let key = event.oldSubscription?.options?.applicationServerKey ?? null;
+      if (!key) {
+        const res = await fetch("/api/push/subscribe");
+        if (!res.ok) return;
+        const { publicKey } = await res.json();
+        key = b64ToUint8(publicKey);
+      }
+      const sub = await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: key,
+      });
+      await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sub.toJSON()),
+      });
+    })().catch((err) => console.error("[sw] resubscribe failed", err))
+  );
+});
+
+function b64ToUint8(base64) {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();

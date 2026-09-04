@@ -418,41 +418,8 @@ export async function rearmRecurringEarmarks(admin: Admin, userId: string) {
   }
 }
 
-// Receivable configs: who owes the owner money, how their charges are marked,
-// how repayments are marked, and what a repayment transaction looks like.
-// senderRequire/senderExclude match against the transaction label (Zelle memos
-// carry the sender's name); a required sender buys a wider amount tolerance.
-export const RECEIVABLES: {
-  account: string;
-  chargeCategory: string;
-  repayCategory: string;
-  repayPattern: RegExp;
-  senderRequire?: RegExp;
-  senderExclude?: RegExp;
-  tolerance: number;
-}[] = [
-  {
-    account: "Parents owe me",
-    chargeCategory: "Parents payback",
-    repayCategory: "Parents payback",
-    repayPattern: /zelle/i,
-    senderRequire: /lisa|brad|hummel/i,
-    tolerance: 50, // they round up or down; the name match carries the confidence
-  },
-  {
-    account: "Friends owe me",
-    chargeCategory: "Friends owe me",
-    repayCategory: "Friends payback",
-    repayPattern: /venmo|zelle/i,
-    senderExclude: /hummel/i, // parents' Zelles never count as friend repayments
-    tolerance: 15,
-  },
-];
-
 // Payables: money the owner owes someone (income splits — roommate's half of
 // the couch sale). Settled by an OUTGOING Zelle/Venmo of ≈ the owed amount.
-// repayCategory shares the field name with RECEIVABLES so the confirm route
-// treats both uniformly.
 export const PAYABLES: {
   account: string;
   repayCategory: string;
@@ -522,107 +489,6 @@ export async function autoClearPayables(admin: Admin, userId: string) {
         },
       })
       .eq("id", pay.id);
-  }
-}
-
-// Detect repayment inflows (rounding-tolerant, ±$15 of the amount owed) and
-// flag them for the owner to APPROVE on the dashboard — never auto-cleared.
-export async function autoClearReceivables(admin: Admin, userId: string) {
-  for (const cfg of RECEIVABLES) {
-    const { data: recv } = await admin
-      .from("accounts")
-      .select("id, current_value, metadata, last_updated")
-      .eq("user_id", userId)
-      .eq("name", cfg.account)
-      .gt("current_value", 0)
-      .maybeSingle();
-    if (!recv) continue;
-
-    const owed = Number(recv.current_value);
-    const meta = (recv.metadata ?? {}) as {
-      applied?: string[];
-      cleared_txs?: string[];
-      ignored_txs?: string[];
-      pending_clear?: { tx_id: string };
-    } & Record<string, unknown>;
-    if (meta.pending_clear) continue; // already awaiting the owner's decision
-    const skip = new Set([...(meta.cleared_txs ?? []), ...(meta.ignored_txs ?? [])]);
-    const since = new Date(new Date(recv.last_updated).getTime() - 3 * 86400000)
-      .toISOString()
-      .slice(0, 10);
-
-    // Per-person outstanding totals from named split allocations, so one
-    // friend Venmo-ing exactly their share matches even when the whole tab
-    // spans several people.
-    const perPerson = new Map<string, number>();
-    if (meta.applied?.length) {
-      const { data: appliedTxs } = await admin
-        .from("transactions")
-        .select("split_allocations")
-        .in("plaid_transaction_id", meta.applied);
-      for (const t of appliedTxs ?? []) {
-        const allocs = (t.split_allocations ?? []) as {
-          name: string;
-          amount: number;
-          settled?: boolean;
-        }[];
-        for (const a of allocs) {
-          if (a.settled) continue;
-          perPerson.set(a.name, (perPerson.get(a.name) ?? 0) + Number(a.amount));
-        }
-      }
-    }
-
-    const { data: inflows } = await admin
-      .from("transactions")
-      .select("id, plaid_transaction_id, name, merchant, amount, date")
-      .eq("user_id", userId)
-      .lt("amount", 0)
-      .gte("date", since);
-
-    let pending: {
-      tx_id: string;
-      amount: number;
-      date: string;
-      label: string;
-      person?: string;
-      portion?: number;
-    } | null = null;
-    for (const t of inflows ?? []) {
-      const label = `${t.name ?? ""} ${t.merchant ?? ""}`;
-      if (
-        !cfg.repayPattern.test(label) ||
-        (cfg.senderRequire && !cfg.senderRequire.test(label)) ||
-        (cfg.senderExclude && cfg.senderExclude.test(label)) ||
-        skip.has(t.plaid_transaction_id)
-      ) {
-        continue;
-      }
-      const inflow = Math.abs(Number(t.amount));
-      const base = {
-        tx_id: t.plaid_transaction_id,
-        amount: inflow,
-        date: t.date,
-        label: t.merchant ?? t.name ?? "payment",
-      };
-      // Whole-tab settlement wins; otherwise a single person's total.
-      if (Math.abs(inflow - owed) <= cfg.tolerance) {
-        pending = base;
-        break;
-      }
-      const person = [...perPerson.entries()].find(
-        ([, total]) => Math.abs(inflow - total) <= cfg.tolerance
-      );
-      if (person && !pending) {
-        pending = { ...base, person: person[0], portion: person[1] };
-      }
-    }
-    if (!pending) continue;
-
-    await admin
-      .from("accounts")
-      .update({ metadata: { ...meta, pending_clear: pending } })
-      .eq("id", recv.id);
   }
 }
 
@@ -700,7 +566,6 @@ export async function syncAllItems(admin: Admin, userId: string) {
   }
   await autoClearEarmarks(admin, userId);
   await rearmRecurringEarmarks(admin, userId);
-  await autoClearReceivables(admin, userId);
   await autoClearPayables(admin, userId);
   return results;
 }
