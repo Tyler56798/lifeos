@@ -5,8 +5,28 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { netWorthTotals } from "@/lib/finance";
 import { dueOn, todayET as suppToday, type Compound } from "@/lib/supplements";
 import { getWaterState } from "@/lib/water";
+import { getViewer } from "@/lib/auth";
 
 export const maxDuration = 60;
+
+// Tools the coach may use — health only. Everything money/task related stays
+// owner-only, as does registering the coach.
+const COACH_TOOLS = new Set([
+  "delete_log",
+  "log_health_metric",
+  "log_food",
+  "log_macros",
+  "log_supplement_intake",
+  "log_workout",
+  "log_lift",
+  "set_macro_targets",
+  "set_smolov_surplus",
+  "log_daily",
+  "set_water_bottle",
+  "set_water_goal",
+  "log_water",
+  "manage_compound",
+]);
 
 const MODEL = process.env.CLAUDE_MODEL ?? "claude-fable-5";
 const MAX_TOOL_ROUNDS = 5;
@@ -118,6 +138,42 @@ const tools: Anthropic.Tool[] = [
         id: { type: "string", description: "Exact entry id from a previous delete_log result" },
       },
       required: ["kind"],
+    },
+  },
+  {
+    name: "manage_compound",
+    description:
+      "Add, change, or retire something on the protocol (compounds/supplements). Categories: " +
+      "anabolic (the cycle), supporting (ancillaries/organ support/PCT), supplement, focus " +
+      "(modafinil, bromantane). 'Add 250mg test cyp weekly' → name, category=anabolic, dose=250, " +
+      "unit=mg, timing='weekly'. Retire with active=false. Matches existing entries by name.",
+    input_schema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        category: { type: "string", enum: ["anabolic", "supporting", "supplement", "focus"] },
+        dose: { type: "number" },
+        unit: { type: "string" },
+        timing: { type: "string", description: "e.g. 'AM', 'night', 'weekly', 'with food'" },
+        instructions: { type: "string" },
+        schedule: { type: "string", enum: ["daily", "weekdays"] },
+        cycle_weeks_on: { type: "integer" },
+        cycle_weeks_off: { type: "integer" },
+        cycle_started: { type: "string", description: "YYYY-MM-DD" },
+        active: { type: "boolean", description: "false retires it" },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "set_coach_email",
+    description:
+      "OWNER ONLY. Register (or replace) the coach's login email so that account can see and " +
+      "manage the owner's health data. Pass an empty email to revoke.",
+    input_schema: {
+      type: "object",
+      properties: { email: { type: "string" } },
+      required: ["email"],
     },
   },
   {
@@ -1008,6 +1064,53 @@ async function runTool(
     return deleteLog(admin, userId, input);
   }
 
+  if (name === "manage_compound") {
+    const nm = String(input.name ?? "").trim().slice(0, 120);
+    if (!nm) return JSON.stringify({ error: "name required" });
+    const { data: existing } = await admin
+      .from("compounds")
+      .select("*")
+      .eq("user_id", userId)
+      .ilike("name", nm)
+      .maybeSingle();
+    const category = String(input.category ?? existing?.category ?? "supplement");
+    const row = {
+      user_id: userId,
+      name: existing?.name ?? nm,
+      kind: category === "supplement" ? "supplement" : "compound",
+      category,
+      dose: input.dose != null ? Number(input.dose) : existing?.dose ?? null,
+      unit: input.unit != null ? String(input.unit) : existing?.unit ?? null,
+      timing: input.timing != null ? String(input.timing) : existing?.timing ?? null,
+      instructions: input.instructions != null ? String(input.instructions) : existing?.instructions ?? null,
+      schedule: input.schedule === "weekdays" ? "weekdays" : input.schedule === "daily" ? "daily" : existing?.schedule ?? "daily",
+      cycle_weeks_on: input.cycle_weeks_on != null ? Number(input.cycle_weeks_on) : existing?.cycle_weeks_on ?? null,
+      cycle_weeks_off: input.cycle_weeks_off != null ? Number(input.cycle_weeks_off) : existing?.cycle_weeks_off ?? null,
+      cycle_started: typeof input.cycle_started === "string" ? input.cycle_started : existing?.cycle_started ?? null,
+      active: input.active === false ? false : true,
+    };
+    const { data, error } = await admin
+      .from("compounds")
+      .upsert(row, { onConflict: "user_id,name" })
+      .select("name, category, dose, unit, timing, active")
+      .single();
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({ ok: true, compound: data, was: existing ? "updated" : "added" });
+  }
+
+  if (name === "set_coach_email") {
+    const email = String(input.email ?? "").trim().toLowerCase();
+    await admin.from("app_roles").delete().eq("role", "coach");
+    if (!email) return JSON.stringify({ ok: true, coach: null, note: "coach access revoked" });
+    const { error } = await admin.from("app_roles").upsert({ email, role: "coach" }, { onConflict: "email" });
+    if (error) return JSON.stringify({ error: error.message });
+    return JSON.stringify({
+      ok: true,
+      coach: email,
+      note: "That email can now sign in and will see health pages only. The account itself must exist in Supabase Auth.",
+    });
+  }
+
   return JSON.stringify({ error: `Unknown tool: ${name}` });
 }
 
@@ -1127,9 +1230,15 @@ export async function POST(request: Request) {
         "(\"bench 185 for 8\", \"had a bagel with cream cheese\", \"took my creatine\").",
     });
   }
-  if (user.email.toLowerCase() !== allowedEmail) {
+  // Owner, or the registered coach (health-only: fewer tools, no money context;
+  // his chat history is his own, but everything he logs lands on the owner).
+  const viewer = user.email.toLowerCase() === allowedEmail ? null : await getViewer();
+  const isCoach = viewer?.role === "coach";
+  if (user.email.toLowerCase() !== allowedEmail && !isCoach) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const subjectId = isCoach && viewer ? viewer.subjectId : user.id;
+  const activeTools = isCoach ? tools.filter((t) => COACH_TOOLS.has(t.name)) : tools;
   if (!process.env.ANTHROPIC_API_KEY) {
     return NextResponse.json(
       { error: "ANTHROPIC_API_KEY is not set — add it to .env.local" },
@@ -1170,23 +1279,23 @@ export async function POST(request: Request) {
   const { data: accounts } = await admin
     .from("accounts")
     .select("id, name, type, source, current_value, last_updated")
-    .eq("user_id", user.id)
+    .eq("user_id", subjectId)
     .order("type");
   const { data: openTasks } = await admin
     .from("tasks")
     .select("id, title, priority, status, deadline")
-    .eq("user_id", user.id)
+    .eq("user_id", subjectId)
     .neq("status", "done")
     .order("created_at", { ascending: false })
     .limit(100);
   const [{ data: stackRows }, { data: intakeRows }, water] = await Promise.all([
-    admin.from("compounds").select("*").eq("user_id", user.id).eq("active", true),
+    admin.from("compounds").select("*").eq("user_id", subjectId).eq("active", true),
     admin
       .from("supplement_intake")
       .select("compound_id")
-      .eq("user_id", user.id)
+      .eq("user_id", subjectId)
       .eq("date", suppToday()),
-    getWaterState(admin, user.id),
+    getWaterState(admin, subjectId),
   ]);
   const totals = netWorthTotals(accounts ?? []);
 
@@ -1194,7 +1303,7 @@ export async function POST(request: Request) {
   const stackLines = ((stackRows ?? []) as Compound[])
     .map((c) => {
       const due = dueOn(c, suppToday());
-      return `${c.name} | ${c.dose ?? "?"} ${c.unit ?? ""}${c.timing ? ` | ${c.timing}` : ""} | ${
+      return `${c.name} [${c.category ?? c.kind}] | ${c.dose ?? "?"} ${c.unit ?? ""}${c.timing ? ` | ${c.timing}` : ""} | ${
         due ? (takenSet.has(c.id) ? "taken today" : "DUE, not confirmed") : "not due today"
       }`;
     })
@@ -1211,10 +1320,9 @@ export async function POST(request: Request) {
     timeStyle: "short",
   });
 
-  const system = `You are the router for LifeOS, the owner's private life dashboard (money, health, accountability). The owner talks to you, usually by voice dictation, and you record what they said using tools, then confirm briefly.
-
-Current date/time (America/New_York): ${today}
-
+  const financeContext = isCoach
+    ? ""
+    : `
 Net worth right now: assets ${totals.totalAssets.toFixed(2)} − liabilities ${totals.totalLiabilities.toFixed(2)} = ${totals.netWorth.toFixed(2)}
 
 Accounts (id | name | type | source | current value | last updated):
@@ -1229,6 +1337,17 @@ Open tasks (id | title | priority | status | deadline):
 ${(openTasks ?? [])
   .map((t) => `${t.id} | ${t.title} | ${t.priority} | ${t.status} | ${t.deadline ?? "none"}`)
   .join("\n") || "(none)"}
+`;
+
+  const intro = isCoach
+    ? `You are the assistant inside LifeOS for the owner's COACH. The coach is reviewing and managing the owner's health: protocol (compounds/supplements), food, water, weight and vitals, workouts. Log what the coach says using tools (everything you record lands on the owner's data), and answer questions from the health context below. You have NO access to the owner's finances and no task list — if asked, say that is outside coach access.`
+    : `You are the router for LifeOS, the owner's private life dashboard (money, health, accountability). The owner talks to you, usually by voice dictation, and you record what they said using tools, then confirm briefly.`;
+
+  const system = `${intro}
+
+Current date/time (America/New_York): ${today}
+${financeContext}
+
 
 Supplement/compound stack (name | dose | timing | today):
 ${stackLines || "(none)"}
@@ -1265,7 +1384,7 @@ Rules:
         model: MODEL,
         max_tokens: 8192,
         system,
-        tools,
+        tools: activeTools,
         messages,
       });
 
@@ -1302,7 +1421,7 @@ Rules:
       for (const toolUse of toolUses) {
         const result = await runTool(
           admin,
-          user.id,
+          subjectId,
           toolUse.name,
           toolUse.input as Record<string, unknown>
         );
@@ -1345,6 +1464,6 @@ Rules:
   if (!reply) reply = "Done.";
   await admin.from("chat_messages").insert({ user_id: user.id, role: "assistant", content: reply });
 
-  const finalTotals = await currentNetWorth(admin, user.id);
+  const finalTotals = await currentNetWorth(admin, subjectId);
   return NextResponse.json({ reply, netWorth: finalTotals.netWorth });
 }

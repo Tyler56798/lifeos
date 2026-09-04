@@ -3,9 +3,9 @@ import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
 import { getShellData } from "@/lib/shell-data";
 import { HU } from "@/lib/palette";
-import { TakeButton } from "@/components/take-button";
 import { WaterButton } from "@/components/water-button";
-import { cycleStatus, dueOn, todayET, type Compound as CompoundT } from "@/lib/supplements";
+import { CompoundManager } from "@/components/compound-manager";
+import { todayET, type Compound as CompoundT } from "@/lib/supplements";
 import { etHour } from "@/lib/water";
 import { smolovState, smolovSurplusActive, type SmolovSettings } from "@/lib/gym";
 import { SmolovSurplusToggle } from "@/components/smolov-panel";
@@ -17,7 +17,7 @@ import {
 } from "@/lib/nutrition-targets";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Food & Supplements — LifeOS" };
+export const metadata = { title: "Food, Supplements & Compounds — LifeOS" };
 
 type FoodLog = {
   date: string;
@@ -136,12 +136,19 @@ export default async function FoodPage() {
       .eq("type", "weight")
       .order("date", { ascending: false })
       .limit(1),
-    supabase.from("compounds").select("*").eq("active", true).order("kind").order("name"),
+    supabase.from("compounds").select("*").eq("active", true).order("category").order("name"),
     supabase.from("supplement_intake").select("compound_id").eq("date", today),
     supabase.from("user_settings").select("key, value").in("key", ["water_bottle_oz", "water_goal_oz", "smolov", "macro_targets"]),
     supabase.from("water_intake").select("amount_oz").eq("date", today),
     getShellData(supabase),
   ]);
+  // Water history for the weekly / monthly averages
+  const since30 = new Date(new Date(today + "T12:00:00").getTime() - 29 * 86400000).toISOString().slice(0, 10);
+  const { data: waterHistory } = await supabase
+    .from("water_intake")
+    .select("date, amount_oz")
+    .gte("date", since30)
+    .lte("date", today);
 
   // Smolov mode runs a bigger surplus: +400 kcal on the daily target —
   // unless the owner switched the surplus off without exiting the program.
@@ -180,9 +187,27 @@ export default async function FoodPage() {
 
   // ---------- Supplements & compounds ----------
   const compoundList = (compounds ?? []) as CompoundT[];
-  const takenToday = new Set((todayIntake ?? []).map((i) => i.compound_id));
-  const dueToday = compoundList.filter((c) => dueOn(c, today));
-  const offToday = compoundList.filter((c) => c.active && !dueOn(c, today));
+  const takenToday = (todayIntake ?? []).map((i) => i.compound_id as string);
+
+  // ---------- Water averages (per day, over the last 7 / 30 days) ----------
+  const ozByDay = new Map<string, number>();
+  for (const r of waterHistory ?? []) {
+    const d = String(r.date);
+    ozByDay.set(d, (ozByDay.get(d) ?? 0) + Number(r.amount_oz));
+  }
+  const dayOffset = (n: number) => new Date(new Date(today + "T12:00:00").getTime() - n * 86400000).toISOString().slice(0, 10);
+  const avgOver = (days: number) => {
+    let total = 0;
+    for (let i = 1; i <= days; i++) total += ozByDay.get(dayOffset(i)) ?? 0; // completed days only
+    return Math.round(total / days);
+  };
+  const avg7 = avgOver(7);
+  const avg30 = avgOver(30);
+  const weekTotals = [0, 1, 2, 3].map((w) => {
+    let total = 0;
+    for (let i = w * 7 + 1; i <= w * 7 + 7; i++) total += ozByDay.get(dayOffset(i)) ?? 0;
+    return { label: w === 0 ? "last 7 days" : `${w + 1} wk ago`, avg: Math.round(total / 7) };
+  });
 
   // ---------- Water ----------
   const waterSetting = (key: string) => {
@@ -197,11 +222,11 @@ export default async function FoodPage() {
   const behindOz = expectedOz != null ? Math.max(0, expectedOz - consumedOz) : null;
 
   return (
-    <AppShell active="food" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode}>
+    <AppShell active="food" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode} role={shell.role}>
       <div className="mx-auto w-full max-w-5xl" style={{ color: HU.ink }}>
-        <h1 className="text-4xl font-medium tracking-tight">Food &amp; Supplements</h1>
+        <h1 className="text-4xl font-medium tracking-tight">Food, Supplements &amp; Compounds</h1>
         <p className="mt-2 text-xs font-semibold">
-          Supplements, water, and every macro + micronutrient vs. optimal daily targets — updated
+          The protocol (anabolic, supporting, supplements, focus), water, and every macro + micronutrient vs. targets — updated
           the moment you log
           {smolovRunning && (
             <span style={{ color: "#2d7f9d" }}>
@@ -212,79 +237,7 @@ export default async function FoodPage() {
         </p>
 
         {/* ---------- SUPPLEMENTS & COMPOUNDS ---------- */}
-        <section id="supplements" className="mt-5 rounded-xl p-5" style={{ border: `1px solid ${HU.hairline}` }}>
-          <p className="mb-3 text-sm font-semibold" style={{ color: HU.ink }}>
-            Supplements &amp; compounds{" "}
-            <span style={{ color: HU.faint }}>
-              ({dueToday.filter((c) => takenToday.has(c.id)).length}/{dueToday.length} done today)
-            </span>
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {dueToday.map((c) => {
-              const cyc = cycleStatus(c, today);
-              return (
-                <div
-                  key={c.id}
-                  className="flex items-center gap-3 rounded-lg px-3 py-2"
-                  style={{
-                    border: `1px solid ${HU.hairline}`,
-                    opacity: takenToday.has(c.id) ? 0.65 : 1,
-                  }}
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium" style={{ color: HU.ink }}>
-                      {c.name}
-                    </p>
-                    <p className="text-xs" style={{ color: HU.sub }}>
-                      {c.dose != null && `${c.dose} ${c.unit ?? ""}`}
-                      {c.timing && ` · ${c.timing}`}
-                      {c.schedule === "weekdays" && " · weekdays"}
-                      {cyc.phase === "on" && c.cycle_weeks_on && (
-                        <> · {c.cycle_weeks_on}w on / {c.cycle_weeks_off}w off</>
-                      )}
-                    </p>
-                    {cyc.phase === "on" && cyc.breakInDays != null && (
-                      <p className="mt-0.5 text-xs font-medium" style={{ color: "#b8763a" }}>
-                        ⚠ tolerance break starts in {cyc.breakInDays} day{cyc.breakInDays === 1 ? "" : "s"}
-                      </p>
-                    )}
-                  </div>
-                  <TakeButton compoundId={c.id} taken={takenToday.has(c.id)} />
-                </div>
-              );
-            })}
-          </div>
-          {offToday.length > 0 && (
-            <div className="mt-4">
-              <p className="mb-2 text-xs font-semibold" style={{ color: HU.faint }}>
-                Not today
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {offToday.map((c) => {
-                  const cyc = cycleStatus(c, today);
-                  return (
-                    <span
-                      key={c.id}
-                      className="rounded-full px-3 py-1 text-xs"
-                      style={{ background: "#f4f5f6", color: HU.sub }}
-                    >
-                      {c.name}
-                      {cyc.phase === "off"
-                        ? ` — off cycle, resumes ${cyc.resumesOn}`
-                        : c.schedule === "weekdays"
-                          ? " — weekdays only"
-                          : ""}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-          <p className="mt-3 text-xs" style={{ color: HU.faint }}>
-            Voice works too: &ldquo;took bromantane and my ibutamoren&rdquo;. Personal logging
-            tool — not medical advice.
-          </p>
-        </section>
+        <CompoundManager compounds={compoundList} takenToday={takenToday} today={today} canEdit={shell.role !== "demo"} />
 
         {/* ---------- WATER ---------- */}
         <section className="mt-5 rounded-xl p-5" style={{ border: `1px solid ${HU.hairline}` }}>
@@ -333,6 +286,24 @@ export default async function FoodPage() {
               gallon a day&rdquo;) to start tracking.
             </p>
           )}
+          <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1 border-t pt-3 text-xs" style={{ borderColor: HU.hairline }}>
+            <span style={{ color: HU.sub }}>
+              Average per day · last 7 days{" "}
+              <strong style={{ color: HU.ink }}>{avg7} oz</strong>
+              {goalOz ? ` (${Math.round((avg7 / goalOz) * 100)}% of goal)` : ""}
+            </span>
+            <span style={{ color: HU.sub }}>
+              last 30 days <strong style={{ color: HU.ink }}>{avg30} oz</strong>
+              {goalOz ? ` (${Math.round((avg30 / goalOz) * 100)}% of goal)` : ""}
+            </span>
+            <span className="flex gap-2" style={{ color: HU.faint }}>
+              {weekTotals.map((w) => (
+                <span key={w.label}>
+                  {w.label}: {w.avg}
+                </span>
+              ))}
+            </span>
+          </div>
         </section>
 
         {/* ---------- TODAY ---------- */}

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getHealthActor } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayET } from "@/lib/supplements";
 import { weekdayOf } from "@/lib/gym";
@@ -11,7 +11,7 @@ const EXERCISE_NAME = "Incline Barbell Bench (Smolov Jr)";
 // Enter/exit Smolov Jr mode. Start creates the bench day+exercise and stores
 // {one_rm, start} in user_settings; the Gym page computes prescriptions from it.
 export async function POST(request: Request) {
-  const user = await getOwner();
+  const user = await getHealthActor();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json().catch(() => null);

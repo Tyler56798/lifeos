@@ -1,9 +1,20 @@
 // Schedule/cycle logic for compounds & supplements.
 
+export type CompoundCategory = "anabolic" | "supporting" | "supplement" | "focus";
+
+export const COMPOUND_CATEGORIES: { key: CompoundCategory; label: string; hint: string }[] = [
+  { key: "anabolic", label: "Anabolic compounds", hint: "the cycle itself" },
+  { key: "supporting", label: "Supporting compounds", hint: "ancillaries, organ support, PCT" },
+  { key: "supplement", label: "Supplements", hint: "vitamins, minerals, creatine, etc." },
+  { key: "focus", label: "Focus & cognition", hint: "modafinil, bromantane" },
+];
+
 export type Compound = {
   id: string;
   name: string;
   kind: "compound" | "supplement";
+  category?: CompoundCategory;
+  instructions?: string | null;
   dose: number | null;
   unit: string | null;
   timing: string | null;

@@ -7,6 +7,7 @@ import { HealthUpload } from "@/components/health-upload";
 import { DexaRow } from "@/components/dexa-row";
 import { PanelRow } from "@/components/panel-row";
 import { OuraBackfillButton } from "@/components/oura-backfill-button";
+import { ExportButtons } from "@/components/export-buttons";
 import { HU } from "@/lib/palette";
 import {
   CollapsibleCategory,
@@ -315,17 +316,20 @@ export default async function HealthPage() {
   const recentLogs = (dailyLogs ?? []).slice(0, 7);
 
   return (
-    <AppShell active="health" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode}>
+    <AppShell active="health" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode} role={shell.role}>
       <div className="mx-auto w-full max-w-5xl" style={{ color: HU.ink }}>
-        <h1 className="text-4xl font-medium tracking-tight" style={{ color: HU.ink }}>
-          Health Data{" "}
-          <span
-            className="inline-block -translate-y-1 rounded-full border px-2 text-xl"
-            style={{ borderColor: HU.accent, color: HU.accent }}
-          >
-            +
-          </span>
-        </h1>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h1 className="text-4xl font-medium tracking-tight" style={{ color: HU.ink }}>
+            Health Data{" "}
+            <span
+              className="inline-block -translate-y-1 rounded-full border px-2 text-xl"
+              style={{ borderColor: HU.accent, color: HU.accent }}
+            >
+              +
+            </span>
+          </h1>
+          {shell.role !== "demo" && <ExportButtons />}
+        </div>
         <p className="mt-2 text-xs font-semibold" style={{ color: HU.ink }}>
           View your key health indicators and trends
         </p>
@@ -531,7 +535,7 @@ export default async function HealthPage() {
         <CollapsibleCategory
           name="Oura"
           action={
-            ouraConnected ? (
+            shell.role === "coach" ? null : ouraConnected ? (
               <OuraBackfillButton />
             ) : (
               <a

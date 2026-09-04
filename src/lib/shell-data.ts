@@ -2,6 +2,7 @@ import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import { dueOn, type Compound } from "@/lib/supplements";
 import { etHour } from "@/lib/water";
+import { getViewer, type Role } from "@/lib/auth";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -10,12 +11,9 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 export async function getShellData(supabase: Supabase) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 
-  const {
-    data: { user: shellUser },
-  } = await supabase.auth.getUser();
-  const demoMode =
-    !!process.env.DEMO_EMAIL &&
-    shellUser?.email?.toLowerCase() === process.env.DEMO_EMAIL.toLowerCase();
+  const viewer = await getViewer();
+  const role: Role = viewer?.role ?? "owner";
+  const demoMode = role === "demo";
 
   const [
     { data: chat },
@@ -98,5 +96,6 @@ export async function getShellData(supabase: Supabase) {
     notifications,
     smolovActive: (waterSettings ?? []).some((s) => s.key === "smolov"),
     demoMode,
+    role,
   };
 }

@@ -63,7 +63,7 @@ export default async function HomePage() {
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
   return (
-    <AppShell active="home" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode}>
+    <AppShell active="home" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode} role={shell.role}>
       <div className="mx-auto w-full max-w-5xl">
         <h1 className="text-4xl font-medium tracking-tight" style={{ color: INK }}>
           {greeting}, Tyler

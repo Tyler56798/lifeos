@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getHealthActor } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayET } from "@/lib/supplements";
 
@@ -8,7 +8,7 @@ import { todayET } from "@/lib/supplements";
 //   { exercise_id, sets, reps, weight }   → log one exercise fully (Smolov session)
 // Already-logged set numbers are left untouched, so partial days finish clean.
 export async function POST(request: Request) {
-  const user = await getOwner();
+  const user = await getHealthActor();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json().catch(() => null);

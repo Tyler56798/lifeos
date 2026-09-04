@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getHealthActor } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayET } from "@/lib/supplements";
 
 // Check off a set (upsert weight×reps for today) or undo it.
 export async function POST(request: Request) {
-  const user = await getOwner();
+  const user = await getHealthActor();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json().catch(() => null);

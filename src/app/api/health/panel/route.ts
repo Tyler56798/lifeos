@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getHealthActor } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // Edit a blood panel's note/date.
 export async function POST(request: Request) {
-  const user = await getOwner();
+  const user = await getHealthActor();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json().catch(() => null);
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
 
 // Remove a panel entirely: DB row + stored PDF.
 export async function DELETE(request: Request) {
-  const user = await getOwner();
+  const user = await getHealthActor();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json().catch(() => null);

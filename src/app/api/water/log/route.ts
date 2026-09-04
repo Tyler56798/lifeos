@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getOwner } from "@/lib/auth";
+import { getHealthActor } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayET } from "@/lib/supplements";
 import { getWaterState } from "@/lib/water";
@@ -7,7 +7,7 @@ import { getWaterState } from "@/lib/water";
 // Log water from the UI: one bottle by default, or an explicit oz amount.
 // { undo: true } removes today's most recent entry.
 export async function POST(request: Request) {
-  const user = await getOwner();
+  const user = await getHealthActor();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json().catch(() => null);

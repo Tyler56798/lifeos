@@ -21,6 +21,7 @@ export function AppShell({
   notifications = [],
   smolovActive = false,
   demoMode = false,
+  role = "owner",
   children,
 }: {
   active: "home" | "health" | "food" | "gym" | "smolov" | "finance" | "transactions";
@@ -28,9 +29,13 @@ export function AppShell({
   notifications?: string[];
   smolovActive?: boolean;
   demoMode?: boolean;
+  /** coach: health-only navigation (the server fences the pages too). */
+  role?: "owner" | "demo" | "coach";
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const coach = role === "coach";
+  const homeHref = coach ? "/health" : "/";
   const [chatOpen, setChatOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   // Mobile nav: Health / Finance toggle a row of subcategory pills below the bar
@@ -70,27 +75,36 @@ export function AppShell({
         className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col gap-1 px-4 py-5 sm:flex"
         style={{ borderRight: `1px solid ${HAIRLINE}` }}
       >
-        <Link href="/" className="mb-5 flex items-center gap-2 px-2 text-[15px] font-bold tracking-tight">
+        <Link href={homeHref} className="mb-5 flex items-center gap-2 px-2 text-[15px] font-bold tracking-tight">
           <LogoMark size={22} className="text-[#ee5f33]" /> LIFEOS
           {demoMode && (
             <span className="rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white" style={{ background: ACCENT }}>
               DEMO
             </span>
           )}
+          {coach && (
+            <span className="rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white" style={{ background: "#2d7f9d" }}>
+              COACH
+            </span>
+          )}
         </Link>
-        <Link href="/" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium" style={active === "home" ? { background: INK, color: "#fff" } : { color: INK }}><IconHome size={16} /> Home</Link>
+        {!coach && (
+          <Link href="/" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium" style={active === "home" ? { background: INK, color: "#fff" } : { color: INK }}><IconHome size={16} /> Home</Link>
+        )}
         <div className="mt-1">
           <p className="flex items-center gap-2 px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}><IconPulse size={16} /> Health</p>
           {navItem("/health", "Health Data", active === "health", true)}
-          {navItem("/food", "Food & Supplements", active === "food", true)}
+          {navItem("/food", "Food, Supps & Compounds", active === "food", true)}
           {navItem("/gym", "Gym", active === "gym", true)}
           {smolovActive && navItem("/smolov", "⚡ Smolov", active === "smolov", true)}
         </div>
-        <div className="mt-1">
-          <p className="flex items-center gap-2 px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}><IconFinance size={16} /> Finance</p>
-          {navItem("/finance", "Overview", active === "finance", true)}
-          {navItem("/transactions", "Transactions", active === "transactions", true)}
-        </div>
+        {!coach && (
+          <div className="mt-1">
+            <p className="flex items-center gap-2 px-3 py-1.5 text-[13px] font-medium" style={{ color: INK }}><IconFinance size={16} /> Finance</p>
+            {navItem("/finance", "Overview", active === "finance", true)}
+            {navItem("/transactions", "Transactions", active === "transactions", true)}
+          </div>
+        )}
       </aside>
 
       {/* -------- Main column -------- */}
@@ -102,14 +116,16 @@ export function AppShell({
         <div className="flex items-center justify-end gap-2 px-4 py-3 sm:gap-3 sm:px-6">
           {/* mobile nav: Home mark + two section toggles */}
           <nav className="mr-auto flex items-center gap-2 sm:hidden">
-            <Link href="/" className="mr-1 flex items-center" aria-label="Home">
+            <Link href={homeHref} className="mr-1 flex items-center" aria-label="Home">
               <LogoMark size={20} className="text-[#ee5f33]" />
             </Link>
             {(
-              [
-                { key: "health" as const, label: "Health" },
-                { key: "finance" as const, label: "Finance" },
-              ]
+              coach
+                ? [{ key: "health" as const, label: "Health" }]
+                : [
+                    { key: "health" as const, label: "Health" },
+                    { key: "finance" as const, label: "Finance" },
+                  ]
             ).map((s) => (
               <button
                 key={s.key}
@@ -195,7 +211,7 @@ export function AppShell({
             {(mobileSection === "health"
               ? [
                   { href: "/health", label: "Health Data", key: "health" },
-                  { href: "/food", label: "Food & Supps", key: "food" },
+                  { href: "/food", label: "Food & Compounds", key: "food" },
                   { href: "/gym", label: "Gym", key: "gym" },
                   ...(smolovActive ? [{ href: "/smolov", label: "⚡ Smolov", key: "smolov" }] : []),
                 ]

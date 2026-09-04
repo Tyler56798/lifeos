@@ -44,7 +44,7 @@ export default async function SmolovPage() {
   const readiness = ouraToday?.readiness != null ? Number(ouraToday.readiness) : null;
 
   return (
-    <AppShell active="smolov" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode}>
+    <AppShell active="smolov" chatMessages={shell.chatMessages} notifications={shell.notifications} smolovActive={shell.smolovActive} demoMode={shell.demoMode} role={shell.role}>
       <div className="mx-auto w-full max-w-5xl" style={{ color: HU.ink }}>
         <h1 className="text-4xl font-medium tracking-tight">Smolov Jr</h1>
         <p className="mt-2 text-xs font-semibold">
