@@ -738,7 +738,8 @@ function AccountRow({ a, indent }: { a: Account; indent?: boolean }) {
 }
 
 function AccountGroup({ title, accounts }: { title: string; accounts: Account[] }) {
-  const flipping = accounts.filter((a) => a.name.startsWith("Flipping:"));
+  // Sold items are zeroed (not deleted) so history stays; hide them here.
+  const flipping = accounts.filter((a) => a.name.startsWith("Flipping:") && Number(a.current_value) > 0);
   const rest = accounts.filter((a) => !a.name.startsWith("Flipping:"));
   const flippingTotal = flipping.reduce((s, a) => s + Number(a.current_value), 0);
 

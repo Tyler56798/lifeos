@@ -1,16 +1,15 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { netWorthTotals, snapshotAsOf } from "@/lib/finance";
-import { rearmRecurringEarmarks } from "@/lib/plaid";
 
 // Daily net-worth snapshot. Runs at 04:10 UTC (00:10 ET) via vercel.json and
 // records the CLOSE of the previous ET day (as_of), so a month's last snapshot
 // is dated the last day of that month.
 //
-// The recurring rent earmark re-arms here first: at 00:10 on the 1st the
-// roommates' rent money is already in checking, so the month-end close must
-// carry the offsetting liability (otherwise the close reads ~$3.1k high and
-// the next month's "NW change" starts from a false peak — the Sep 2026 −$1.8k).
+// The rent earmark is deliberately NOT re-armed here (owner 2026-09-04): it is
+// a temporary liability that exists from when the rent money lands (start of
+// month) until the check is cashed (~10th), so a month-end close carries no
+// earmark. The first Plaid sync of the new ET month re-arms it.
 export async function GET(request: Request) {
   const auth = request.headers.get("authorization");
   if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -18,16 +17,6 @@ export async function GET(request: Request) {
   }
 
   const admin = createAdminClient();
-  const { data: userRows } = await admin.from("accounts").select("user_id");
-  const userIds = [...new Set((userRows ?? []).map((r) => r.user_id as string))];
-  for (const userId of userIds) {
-    try {
-      await rearmRecurringEarmarks(admin, userId);
-    } catch (err) {
-      console.error("[daily-snapshot] rearm failed", userId, err);
-    }
-  }
-
   const { data: accounts, error } = await admin
     .from("accounts")
     .select("id, user_id, type, current_value");

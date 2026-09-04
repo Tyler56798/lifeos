@@ -38,20 +38,29 @@ Running log per CLAUDE.md. Updated 2026-09-04 (IOU redesign, push self-heal, net
 5. **Net worth dating + change.** Snapshots gain `as_of` (ET day of
    `captured_at − 3h`; migration 0025 backfilled, deduped, unique per user-day).
    The 00:10 ET nightly capture is therefore dated the day it closes — the
-   "Aug 1 = 64,346" row is really Jul 31. The cron now calls
-   `rearmRecurringEarmarks` BEFORE capturing so month-end closes carry the
-   $3,100 rent earmark (the Aug 31 close had been captured 2h40m before the
-   re-arm → +$3.1k false peak → "NW change −$1,800" on Sep 4). "NW change" =
-   live net worth − snapshot for the last day of the previous month.
+   "Aug 1 = 64,346" row is really Jul 31. "NW change" = live net worth −
+   snapshot for the last day of the previous month.
+   **Rent earmark rule (owner, round 3):** `Earmarked: Rent check` is a
+   TEMPORARY liability — it appears when the rent money lands in SoFi at the
+   start of the month and disappears when the check is cashed (~10th). It is
+   therefore ZERO at every month-end and the snapshot cron must NOT re-arm it
+   (an earlier version of this day's work did, and applied −$3,100 to the Jul
+   31 / Aug 31 closes — both reverted). The first Plaid sync of the new ET
+   month re-arms it (`rearmRecurringEarmarks`); `autoClearEarmarks` zeroes it
+   when the ≈$3,100 "check" withdrawal posts. So "NW change since Aug 31" in
+   early September legitimately reads ≈ −$2k: the +$2,166 allowance came in,
+   the −$3,100 earmark is armed, and it nets back out when the check clears.
    Trend chart is a real time axis (`XAxis type="number" scale="time"`) with
    3M / 1Y / All (default 1Y); the old categorical axis gave 47 monthly and 47
    daily points equal spacing → the flat shelf Jul 26–Aug 26.
-   History corrections applied (owner-approved): Jul 31–Aug 15 and Aug 31
-   closes −$3,100 (earmark should have been armed: roommate rent money was in
-   checking); Aug 21 onward −$770.94 / −$942.86 (parents' receivable should
-   have been zero after they paid). Month-ends now: Jun 30 $63,905 · Jul 31
-   $61,246 · Aug 31 $64,077. account_snapshots rows added at the Aug 31 capture
-   (Parents owe me 0, earmark 3,100) so the per-account panel reconciles.
+   History corrections applied (owner-approved): Aug 1–15 closes −$3,100
+   (rent money was in checking, check not cashed until 8/19, earmark had not
+   been re-armed); Aug 21 onward −$770.94 / −$942.86 (parents' receivable
+   should have been zero after they paid); Aug 31 onward −$200 (sold
+   "Flipping: side table/TV stand", zeroed as of last month, proceeds were
+   already logged as income). Month-ends now: Jun 30 $63,905 · Jul 31 $64,346
+   · Aug 31 $66,977. An account_snapshots row (Parents owe me = 0, side table
+   = 0) sits at the Aug 31 capture so the per-account panel reconciles.
    Chat `set_earmark` no longer wipes `auto_clear.recur` / `cleared_history`
    (the 2026-09-02 reset had silently disabled the monthly re-arm; restored).
    Review route now deletes a stale `income_events` row when an inflow is
@@ -69,16 +78,11 @@ Running log per CLAUDE.md. Updated 2026-09-04 (IOU redesign, push self-heal, net
   Zelles landing: dad $2,166 (allowance income) + Hawken $1,033 + Hawken $1,153
   (roommate rent). Nothing else moved. Under the month-end earmark rule the
   roommate money is offset by the $3,100 "Earmarked: Rent check" liability.
-- **July 2026 "drop" explained:** Jun 30 (imported, $63,905) → Jul 31 ($61,246)
-  = −$2,659, of which −$3,100 is the rent-earmark liability being counted at
-  month-end for the first time (the imported June number never had the earmark
-  concept). Ex-earmark July was ≈ +$440: Jun 30 → Jul 19 (first app snapshot)
-  +$730; Jul 19 → Jul 31 per account: Amex −$159, roommate payable −$250,
-  Chase 6361 −$63, Chase 8606 +$127, JetBlue −$6, friends receivable +$25;
-  rent check cashed 7/24 (checking −$3,063) cancels the earmark clearing
-  (+$3,100). If the owner would rather the earmark NOT count at month-ends,
-  drop the re-arm-before-capture in daily-snapshot and reverse the −$3,100
-  corrections (NOTES above) — the number to watch is then raw cash.
+- **July 2026:** Jun 30 (imported, $63,905) → Jul 31 ($64,346) = +$441 after
+  the round-3 revert. Jun 30 → Jul 19 (first app snapshot) +$730; Jul 19 →
+  Jul 31 per account: Amex −$159, roommate payable −$250, Chase 6361 −$63,
+  Chase 8606 +$127, JetBlue −$6, friends receivable +$25; the rent check
+  cashed 7/24 (checking −$3,063) cancels the earmark clearing (+$3,100).
 - **Vanguard:** sync error is `NO_ACCOUNTS: no valid accounts were found for this
   item` (since 2026-07-29), not a login problem. Added per-institution
   **Reconnect** (Plaid update mode with `account_selection_enabled`) and
