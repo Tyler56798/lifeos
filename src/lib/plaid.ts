@@ -2,6 +2,7 @@ import "server-only";
 import { Configuration, PlaidApi, PlaidEnvironments, type Transaction } from "plaid";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptSecret } from "@/lib/crypto";
+import { recomputeRefundsPending } from "@/lib/refunds";
 
 export function plaidClient() {
   const env = process.env.PLAID_ENV ?? "production";
@@ -379,15 +380,19 @@ export async function autoClearEarmarks(admin: Admin, userId: string) {
   }
 }
 
-// Re-arm recurring earmarks (auto_clear.recur === "monthly") at the start of a
-// new ET month: the rent money sits in the account again, so the offsetting
-// liability comes back until the next check is cashed.
+// Re-arm recurring earmarks (auto_clear.recur === "monthly"). The rent
+// earmark is the money sitting in checking that is NOT the owner's: it comes
+// back as the roommates' Zelles land (auto_clear.rearm_on — pattern +
+// min_amount — grows it by each matching inflow since the last clear, capped
+// at the full amount) and reaches the full amount at the start of the new ET
+// month at the latest (the owner's own share is due then too). Cleared again
+// by autoClearEarmarks when the check is cashed. Owner rule 2026-09-04: the
+// roommates' money must never read as his net worth, even at a month-end.
 export async function rearmRecurringEarmarks(admin: Admin, userId: string) {
   const { data: earmarks } = await admin
     .from("accounts")
     .select("id, name, current_value, metadata")
     .eq("user_id", userId)
-    .eq("current_value", 0)
     .not("metadata->auto_clear", "is", null);
 
   const monthET = new Date()
@@ -396,7 +401,11 @@ export async function rearmRecurringEarmarks(admin: Admin, userId: string) {
 
   for (const e of earmarks ?? []) {
     const meta = e.metadata as {
-      auto_clear?: { amount?: number; recur?: string };
+      auto_clear?: {
+        amount?: number;
+        recur?: string;
+        rearm_on?: { pattern?: string; min_amount?: number };
+      };
       cleared_at?: string;
       cleared_history?: { cleared_at: string }[];
     } & Record<string, unknown>;
@@ -404,17 +413,42 @@ export async function rearmRecurringEarmarks(admin: Admin, userId: string) {
     if (cfg?.recur !== "monthly" || !cfg.amount) continue;
     const lastCleared =
       meta.cleared_at ?? meta.cleared_history?.[meta.cleared_history.length - 1]?.cleared_at;
-    // Only re-arm once the clear belongs to a previous month (never before the
-    // first clear — the owner arms it manually the first time).
-    if (!lastCleared || String(lastCleared).slice(0, 7) >= monthET) continue;
+    // Never before the first clear — the owner arms it manually the first time.
+    if (!lastCleared) continue;
+    const current = Number(e.current_value);
+    if (current >= cfg.amount) continue;
+
+    let target = 0;
+    if (String(lastCleared).slice(0, 7) < monthET) {
+      target = cfg.amount; // new month: the whole check is owed
+    } else if (cfg.rearm_on?.pattern) {
+      // Same month as the clear: arm by what the roommates have sent so far.
+      let rx: RegExp;
+      try {
+        rx = new RegExp(cfg.rearm_on.pattern, "i");
+      } catch {
+        continue;
+      }
+      const minAmount = cfg.rearm_on.min_amount ?? 0;
+      const since = String(lastCleared).slice(0, 10);
+      const { data: inflows } = await admin
+        .from("transactions")
+        .select("name, merchant, amount, date")
+        .eq("user_id", userId)
+        .lt("amount", 0)
+        .gte("date", since);
+      const received = (inflows ?? [])
+        .filter((t) => rx.test(`${t.name ?? ""} ${t.merchant ?? ""}`) && -Number(t.amount) >= minAmount)
+        .reduce((s, t) => s - Number(t.amount), 0);
+      target = Math.min(cfg.amount, Number(received.toFixed(2)));
+    }
+    if (target <= current) continue;
 
     await admin
       .from("accounts")
-      .update({ current_value: cfg.amount, last_updated: new Date().toISOString() })
+      .update({ current_value: target, last_updated: new Date().toISOString() })
       .eq("id", e.id);
-    await admin
-      .from("account_snapshots")
-      .insert({ user_id: userId, account_id: e.id, value: cfg.amount });
+    await admin.from("account_snapshots").insert({ user_id: userId, account_id: e.id, value: target });
   }
 }
 
@@ -586,6 +620,7 @@ export async function syncAllItems(admin: Admin, userId: string, onlyItemId?: st
   }
   await autoClearEarmarks(admin, userId);
   await rearmRecurringEarmarks(admin, userId);
+  await recomputeRefundsPending(admin, userId);
   await autoClearPayables(admin, userId);
   return results;
 }

@@ -10,6 +10,8 @@ import { NetWorthChart, MonthlyBars } from "@/components/charts";
 import { FinanceTiles, type Line } from "@/components/finance-tiles";
 import { IouCard } from "@/components/iou-card";
 import { IOU_PARTIES, iouTotals, loadIouItems, type IouParty } from "@/lib/iou";
+import { loadPendingRefunds } from "@/lib/refunds";
+import { RefundsCard } from "@/components/refunds-card";
 import { netWorthTotals, isStale, usd, prevMonthEnd, monthBounds, type Account } from "@/lib/finance";
 
 const monthEndOf = (day: string) => monthBounds(day).end;
@@ -42,6 +44,7 @@ export default async function FinancePage() {
     { data: plaidItems },
     { count: unreviewedCount },
     iouItems,
+    pendingRefunds,
   ] = await Promise.all([
     supabase
       .from("accounts")
@@ -71,7 +74,7 @@ export default async function FinancePage() {
       .order("monthly_limit", { ascending: false, nullsFirst: false }),
     supabase
       .from("transactions")
-      .select("id, date, name, merchant, amount, budget_category")
+      .select("id, date, name, merchant, amount, budget_category, refund_status")
       .gte("date", monthStart)
       .order("date", { ascending: false }),
     supabase.from("income_events").select("amount, date, source"),
@@ -88,7 +91,9 @@ export default async function FinancePage() {
       .select("id", { count: "exact", head: true })
       .eq("reviewed", false),
     loadIouItems(supabase, user.id),
+    loadPendingRefunds(supabase, user.id),
   ]);
+  const refundsTotal = pendingRefunds.reduce((s, r) => s + r.amount, 0);
 
   const allIncome = monthIncome ?? [];
   const allSnaps = monthSnaps ?? [];
@@ -111,6 +116,7 @@ export default async function FinancePage() {
   const itemsByCategory = new Map<string, Line[]>();
   const paybackLines: Line[] = [];
   const uncategorizedLines: Line[] = [];
+  const refundLines: Line[] = [];
   let variableSpend = 0;
   let paybacks = 0;
   let uncategorizedSpend = 0;
@@ -119,6 +125,12 @@ export default async function FinancePage() {
     const line: Line = { date: String(t.date), label: t.merchant ?? t.name ?? "Unknown", amount: amt };
     const behavior = t.budget_category ? behaviorOf.get(t.budget_category) : undefined;
     if (amt > 0) {
+      // Expecting the money back (Plan-to-refund or filed as Refund): not an
+      // expense, held in the "Refunds pending" asset instead.
+      if (t.refund_status === "pending" || (t.budget_category === "Refund" && t.refund_status !== "cancelled")) {
+        refundLines.push(line);
+        continue;
+      }
       if (t.budget_category && (behavior === "expense" || behavior === "iou_charge")) {
         spendByCategory.set(t.budget_category, (spendByCategory.get(t.budget_category) ?? 0) + amt);
         itemsByCategory.set(t.budget_category, [...(itemsByCategory.get(t.budget_category) ?? []), line]);
@@ -154,6 +166,7 @@ export default async function FinancePage() {
     ].sort((a, b) => b.amount - a.amount),
     fixed: fixedBudgets.map((b) => ({ name: b.category, amount: Number(b.monthly_limit ?? 0) })),
     paybacks: paybackLines,
+    refunds: refundLines,
     uncategorizedCount: uncategorizedLines.length,
   };
 
@@ -459,6 +472,7 @@ export default async function FinancePage() {
                 repayCategory={c.repayCategory}
               />
             ))}
+            <RefundsCard items={pendingRefunds} total={refundsTotal} />
             {payableSections.map((r) => (
               <div key={r.name} className="rounded-xl p-5" style={{ border: `1px solid ${HAIRLINE}` }}>
                 <div className="mb-3 flex items-baseline justify-between">

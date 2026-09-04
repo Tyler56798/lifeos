@@ -15,6 +15,7 @@ export type ExpenseDetail = {
   categories: CategoryLine[]; // variable + IOU-charge categories, desc
   fixed: { name: string; amount: number }[];
   paybacks: Line[]; // inflows that reduce expenses (negative amounts)
+  refunds: Line[]; // charges expected back: not counted, held as an asset
   uncategorizedCount: number; // charges counted but not reviewed yet
 };
 export type NwDetail = {
@@ -240,6 +241,18 @@ function ExpensePanel({ d, total }: { d: ExpenseDetail; total: number }) {
         value={usd.format(total)}
         sub={paidBack ? `after −${usd.format(-paidBack)} paid back` : undefined}
       />
+      {d.refunds.length > 0 && (
+        <div className="mt-3 border-t border-white/15 pt-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-white/60">
+            Not counted — refunds you&apos;re expecting ({usd.format(d.refunds.reduce((s, r) => s + r.amount, 0))})
+          </p>
+          <ul className="mt-1 space-y-1">
+            {d.refunds.map((r, i) => (
+              <Row key={i} line={r} muted />
+            ))}
+          </ul>
+        </div>
+      )}
       {d.uncategorizedCount > 0 && (
         <div className="mt-3 border-t border-white/15 pt-2">
           <p className="text-xs text-white/60">

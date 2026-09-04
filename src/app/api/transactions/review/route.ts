@@ -24,7 +24,7 @@ export async function POST(request: Request) {
   // Fetch pre-update state (splits need the old my_share for receivable math)
   const { data: before } = await admin
     .from("transactions")
-    .select("my_share, split_allocations")
+    .select("my_share, split_allocations, refund_status")
     .eq("user_id", user.id)
     .eq("id", id)
     .single();
@@ -149,6 +149,35 @@ export async function POST(request: Request) {
         .insert({ user_id: user.id, account_id: pay.id, value: newValue });
     }
   }
+
+  // Filing a charge as "Refund" = expecting the money back: same as "Plan to
+  // refund" (pending flag + task), so both paths land on the Refunds card.
+  if (category === "Refund" && Number(tx.amount) > 0 && before?.refund_status !== "refunded") {
+    if (before?.refund_status !== "pending") {
+      await admin.from("transactions").update({ refund_status: "pending" }).eq("id", id);
+      const title = `Get refund: ${tx.merchant ?? tx.name ?? "charge"} ($${Number(tx.amount).toFixed(2)})`;
+      const { data: openTask } = await admin
+        .from("tasks")
+        .select("id")
+        .eq("user_id", user.id)
+        .neq("status", "done")
+        .eq("title", title)
+        .maybeSingle();
+      if (!openTask) {
+        await admin.from("tasks").insert({
+          user_id: user.id,
+          title,
+          reason: "Filed as Refund in the transaction reviewer",
+          priority: "high",
+        });
+      }
+    }
+  } else if (before?.refund_status === "pending" && category !== "Refund" && Number(tx.amount) > 0) {
+    // Re-filed as a real category: no longer expecting it back.
+    await admin.from("transactions").update({ refund_status: "cancelled" }).eq("id", id);
+  }
+  const { recomputeRefundsPending } = await import("@/lib/refunds");
+  await recomputeRefundsPending(admin, user.id);
 
   // Receivables (parents, friends) are derived from the transactions
   // themselves (lib/iou): re-sync the "... owe me" balances after any change.
