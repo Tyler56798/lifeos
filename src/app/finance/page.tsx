@@ -4,12 +4,15 @@ import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
 import { getShellData } from "@/lib/shell-data";
 import { PlaidLinkButton, SyncButton } from "@/components/plaid-link-button";
+import { PlaidItemActions } from "@/components/plaid-item-actions";
 import { ReceivableNotice } from "@/components/receivable-notice";
 import { NetWorthChart, MonthlyBars } from "@/components/charts";
 import { FinanceTiles, type Line } from "@/components/finance-tiles";
 import { IouCard } from "@/components/iou-card";
 import { IOU_PARTIES, iouTotals, loadIouItems, type IouParty } from "@/lib/iou";
-import { netWorthTotals, isStale, usd, prevMonthEnd, type Account } from "@/lib/finance";
+import { netWorthTotals, isStale, usd, prevMonthEnd, monthBounds, type Account } from "@/lib/finance";
+
+const monthEndOf = (day: string) => monthBounds(day).end;
 
 export const dynamic = "force-dynamic";
 
@@ -78,7 +81,7 @@ export default async function FinancePage() {
       .order("as_of"),
     supabase
       .from("plaid_items")
-      .select("id, institution_name, last_synced")
+      .select("id, institution_name, last_synced, last_error")
       .order("institution_name"),
     supabase
       .from("transactions")
@@ -133,25 +136,39 @@ export default async function FinancePage() {
   // transactions — the owner fronts the full check and is repaid.
   const fixedBudgets = (budgets ?? []).filter((b) => b.behavior === "fixed");
   const fixedSpend = fixedBudgets.reduce((s, b) => s + Number(b.monthly_limit ?? 0), 0);
-  const expensesMTD = variableSpend + fixedSpend - paybacks;
+  // Uncategorized charges COUNT until reviewed (owner 2026-09-04: "I don't
+  // want to open the app thinking my expenses are $1,280 when I have $800 of
+  // uncategorized charges"). Reviewing one moves it to its category, or out
+  // of expenses if it turns out to be a transfer/refund.
+  const expensesMTD = variableSpend + fixedSpend + uncategorizedSpend - paybacks;
   const expenseDetail = {
-    categories: [...spendByCategory.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([name, amount]) => ({ name, amount, items: itemsByCategory.get(name) ?? [] })),
+    categories: [
+      ...[...spendByCategory.entries()].map(([name, amount]) => ({
+        name,
+        amount,
+        items: itemsByCategory.get(name) ?? [],
+      })),
+      ...(uncategorizedSpend > 0
+        ? [{ name: "Uncategorized (not reviewed yet)", amount: uncategorizedSpend, items: uncategorizedLines }]
+        : []),
+    ].sort((a, b) => b.amount - a.amount),
     fixed: fixedBudgets.map((b) => ({ name: b.category, amount: Number(b.monthly_limit ?? 0) })),
     paybacks: paybackLines,
-    uncategorized: uncategorizedLines,
+    uncategorizedCount: uncategorizedLines.length,
   };
 
   // ---- Chart datasets ----
-  // One point per as_of day (the ET day each snapshot closes).
+  // One point per as_of day (the ET day each snapshot closes) for the math;
+  // the trend chart shows MONTH-END closes only, plus today's live value
+  // (owner 2026-09-04: "end of the month only, no random little data points").
   const byDay = new Map<string, number>();
   for (const s of allSnaps) byDay.set(String(s.as_of), Number(s.net_worth));
   const dayKeys = [...byDay.keys()].sort();
-  const nwPoints = dayKeys.map((d) => ({
-    t: new Date(d + "T12:00:00-04:00").getTime(),
-    netWorth: byDay.get(d)!,
-  }));
+  const monthEndDay = new Map<string, string>();
+  for (const d of dayKeys) monthEndDay.set(d.slice(0, 7), d); // last snapshot day of each month
+  const nwMonthPoints = [...monthEndDay.entries()]
+    .filter(([m, d]) => m < today.slice(0, 7) && d === monthEndOf(d))
+    .map(([, d]) => ({ t: new Date(d + "T12:00:00-04:00").getTime(), netWorth: byDay.get(d)! }));
 
   // Exponential-pace projection toward the $100k goal: fit ln(net worth) over
   // the last ~2 years so compounding growth (not the 4-year average) sets the
@@ -276,6 +293,10 @@ export default async function FinancePage() {
 
   const accountList = (accounts ?? []) as Account[];
   const totals = netWorthTotals(accountList);
+  const nwPoints = [
+    ...nwMonthPoints,
+    { t: new Date(today + "T12:00:00-04:00").getTime(), netWorth: totals.netWorth, live: true },
+  ];
 
   // NW change = live net worth vs the previous month's last snapshot day
   // (owner definition 2026-09-04: months cut at their last day). The panel
@@ -500,10 +521,17 @@ export default async function FinancePage() {
             {plaidItems?.length ? (
               <ul className="space-y-1.5">
                 {plaidItems.map((p) => (
-                  <li key={p.id} className="flex items-baseline gap-2 text-sm">
+                  <li key={p.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
                     <span style={{ color: INK }}>{p.institution_name ?? "Bank"}</span>
-                    <span className="ml-auto text-xs" style={{ color: SUB }}>
+                    <span className="text-xs" style={{ color: p.last_error ? "#d64848" : SUB }}>
                       {p.last_synced ? `synced ${new Date(p.last_synced).toLocaleString()}` : "never synced"}
+                    </span>
+                    <span className="ml-auto">
+                      <PlaidItemActions
+                        id={p.id}
+                        name={p.institution_name ?? "Bank"}
+                        error={p.last_error ?? null}
+                      />
                     </span>
                   </li>
                 ))}
@@ -619,7 +647,7 @@ export default async function FinancePage() {
                   {uncategorizedSpend > 0 && (
                     <span className="text-xs font-normal" style={{ color: SUB }}>
                       {" "}
-                      + <span>{usd.format(uncategorizedSpend)}</span> uncategorized
+                      incl. <span>{usd.format(uncategorizedSpend)}</span> uncategorized
                     </span>
                   )}
                 </span>

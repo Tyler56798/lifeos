@@ -99,6 +99,28 @@ const tools: Anthropic.Tool[] = [
     input_schema: { type: "object", properties: {} },
   },
   {
+    name: "delete_log",
+    description:
+      "Remove something the user logged by mistake or over-logged: a food entry, a supplement dose, " +
+      "a water log, a weight/health metric, a workout, or an income event. Give the kind and the date " +
+      "(omit for today) plus a 'match' word from the entry (e.g. food match 'chicken'). If several " +
+      "entries match, the tool returns them with ids — ask the user which one, then call again with id. " +
+      "Never delete without the user asking to remove/undo something.",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: {
+          type: "string",
+          enum: ["food", "supplement", "water", "health_metric", "workout", "income"],
+        },
+        date: { type: "string", description: "YYYY-MM-DD; omit for today" },
+        match: { type: "string", description: "Word(s) from the entry to find it" },
+        id: { type: "string", description: "Exact entry id from a previous delete_log result" },
+      },
+      required: ["kind"],
+    },
+  },
+  {
     name: "log_health_metric",
     description:
       "Log a body metric: weight (lb), blood pressure, resting heart rate, etc. 'Weighed 178 " +
@@ -982,7 +1004,100 @@ async function runTool(
     return JSON.stringify({ ok: true, earmark: accountName, amount, net_worth: totals.netWorth });
   }
 
+  if (name === "delete_log") {
+    return deleteLog(admin, userId, input);
+  }
+
   return JSON.stringify({ error: `Unknown tool: ${name}` });
+}
+
+// Remove a logged entry (food / supplement / water / health metric / workout /
+// income). Finds candidates by date + match; deletes only when exactly one
+// matches or an id is given. Food deletions recompute the day's macro totals.
+async function deleteLog(admin: Admin, userId: string, input: Record<string, unknown>) {
+  const kind = String(input.kind ?? "");
+  const date =
+    typeof input.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
+      ? input.date
+      : new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const match = String(input.match ?? "").trim().toLowerCase();
+  const id = typeof input.id === "string" ? input.id : "";
+  const spec: Record<
+    string,
+    { table: string; label: (r: Record<string, unknown>) => string; dateCol?: string }
+  > = {
+    food: { table: "food_logs", label: (r) => `${r.description} (${r.calories ?? 0} kcal)` },
+    water: { table: "water_intake", label: (r) => `${r.amount_oz} oz${r.label ? ` ${r.label}` : ""}` },
+    health_metric: { table: "health_metrics", label: (r) => `${r.type} ${r.value} ${r.unit ?? ""}` },
+    workout: { table: "workouts", label: (r) => `${r.type}${r.detail ? ` — ${r.detail}` : ""}` },
+    income: { table: "income_events", label: (r) => `$${r.amount} ${r.source ?? ""}` },
+    supplement: { table: "supplement_intake", label: (r) => `${r.compound_name ?? "?"} ${r.dose ?? ""}${r.unit ?? ""}` },
+  };
+  const s = spec[kind];
+  if (!s) return JSON.stringify({ error: `kind must be one of ${Object.keys(spec).join(", ")}` });
+
+  let rows: Record<string, unknown>[] = [];
+  if (kind === "supplement") {
+    const { data } = await admin
+      .from("supplement_intake")
+      .select("id, date, dose, unit, created_at, compounds(name)")
+      .eq("user_id", userId)
+      .eq("date", date)
+      .order("created_at", { ascending: false });
+    rows = (data ?? []).map((r) => ({
+      ...r,
+      compound_name: (r as { compounds?: { name?: string } | { name?: string }[] }).compounds
+        ? Array.isArray((r as { compounds?: unknown }).compounds)
+          ? ((r as { compounds: { name?: string }[] }).compounds[0]?.name ?? "")
+          : ((r as { compounds: { name?: string } }).compounds.name ?? "")
+        : "",
+    }));
+  } else {
+    const { data } = await admin
+      .from(s.table)
+      .select("*")
+      .eq("user_id", userId)
+      .eq("date", date)
+      .order("created_at", { ascending: false });
+    rows = (data ?? []) as Record<string, unknown>[];
+  }
+  let candidates = id ? rows.filter((r) => r.id === id) : rows;
+  if (!id && match) candidates = candidates.filter((r) => s.label(r).toLowerCase().includes(match));
+  if (candidates.length === 0) {
+    return JSON.stringify({
+      error: `Nothing matching on ${date}`,
+      entries_that_day: rows.map((r) => ({ id: r.id, entry: s.label(r) })),
+    });
+  }
+  if (candidates.length > 1) {
+    return JSON.stringify({
+      error: "More than one entry matches — ask which, then call again with its id",
+      candidates: candidates.map((r) => ({ id: r.id, entry: s.label(r) })),
+    });
+  }
+  const target = candidates[0];
+  const { error } = await admin.from(s.table).delete().eq("user_id", userId).eq("id", target.id as string);
+  if (error) return JSON.stringify({ error: error.message });
+
+  let dayTotals: Record<string, number> | null = null;
+  if (kind === "food") {
+    const { data: dayLogs } = await admin
+      .from("food_logs")
+      .select("protein_g, carbs_g, fat_g, calories")
+      .eq("user_id", userId)
+      .eq("date", date);
+    dayTotals = (dayLogs ?? []).reduce(
+      (a, l) => ({
+        protein_g: a.protein_g + Number(l.protein_g ?? 0),
+        carbs_g: a.carbs_g + Number(l.carbs_g ?? 0),
+        fat_g: a.fat_g + Number(l.fat_g ?? 0),
+        calories: a.calories + Number(l.calories ?? 0),
+      }),
+      { protein_g: 0, carbs_g: 0, fat_g: 0, calories: 0 }
+    );
+    await admin.from("macros").upsert({ user_id: userId, date, ...dayTotals }, { onConflict: "user_id,date" });
+  }
+  return JSON.stringify({ ok: true, deleted: s.label(target), date, day_totals: dayTotals ?? undefined });
 }
 
 async function currentNetWorth(admin: Admin, userId: string) {
@@ -1125,6 +1240,7 @@ Rules:
 - Voice dictation garbles words; interpret generously against the account and task names above.
 - Only manual accounts can be updated by voice. Plaid/formula/KBB accounts update themselves (offer sync_plaid_accounts to refresh them).
 - Income (allowance, flipping sales, business income) goes through log_income. Spending is never negative income; investment losses are neither income nor expense.
+- Undo / remove: "remove that", "I didn't eat that", "delete the second coffee", "that weight was wrong" → delete_log with the kind, date, and a match word. If it returns several candidates, ask which one.
 - IOUs: when the owner fronts money for friends/parents he files the charge as "Friends owe me" / "Parents owe me" (it counts as his expense). When they pay him back that is NOT income — he files the inflow as "Friends payback" / "Parents payback" (it reduces that month's expenses) and taps Paid on the IOU card on /finance. Never log_income a payback.
 - Selling a flipping item = log_income for the proceeds + update_manual_account to zero the item.
 - After acting, reply with a one- or two-sentence confirmation including the new net worth when an account changed.

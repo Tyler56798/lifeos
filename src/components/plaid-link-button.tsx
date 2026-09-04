@@ -110,7 +110,7 @@ export function SyncButton() {
         disabled={busy}
         className="rounded-lg border border-[#ee5f33] px-3.5 py-2 text-xs font-semibold text-[#ee5f33] disabled:opacity-40"
       >
-        {busy ? "Syncing…" : "Sync"}
+        {busy ? "Syncing… (up to a minute)" : "Sync"}
       </button>
       {note && <span className="text-xs text-[#6b7075]">{note}</span>}
     </div>

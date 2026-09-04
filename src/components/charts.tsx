@@ -39,13 +39,13 @@ const tooltipStyle = {
   color: "#17181a",
 };
 
-export type NetWorthPoint = { t: number; netWorth: number }; // t = ms since epoch (noon ET of as_of)
-type Range = "3M" | "1Y" | "All";
-const RANGE_DAYS: Record<Range, number | null> = { "3M": 92, "1Y": 366, All: null };
+export type NetWorthPoint = { t: number; netWorth: number; live?: boolean }; // t = ms (noon ET)
+type Range = "1Y" | "All";
+const RANGE_DAYS: Record<Range, number | null> = { "1Y": 370, All: null };
 
-// Time-scaled net-worth trend. The x-axis is a real time axis (2026-09-04):
-// the old categorical axis gave 47 monthly points and 47 daily points equal
-// spacing, so the last seven weeks filled half the chart as a flat shelf.
+// Month-end net-worth trend on a real time axis (2026-09-04). Points are the
+// close of each month plus today's live value (hollow dot); the owner does
+// not want daily points.
 export function NetWorthChart({
   points,
   goalValue,
@@ -80,18 +80,20 @@ export function NetWorthChart({
     }
     return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   };
+  const liveT = points.find((p) => p.live)?.t;
   const fmtLabel = (t: number) =>
-    new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  // Short ranges zoom to the data; long ranges keep the goal line in frame.
-  const yDomain: [string | number | ((n: number) => number), string | number | ((n: number) => number)] =
-    range === "3M"
-      ? ["auto", "auto"]
-      : ["auto", (dataMax: number) => Math.max(dataMax, goalValue * 1.05)];
+    t === liveT
+      ? "Today (live)"
+      : new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const yDomain: [string, (n: number) => number] = [
+    "auto",
+    (dataMax: number) => Math.max(dataMax, goalValue * 1.05),
+  ];
 
   return (
     <div>
       <div className="mb-2 flex items-center justify-end gap-1">
-        {(["3M", "1Y", "All"] as Range[]).map((r) => (
+        {(["1Y", "All"] as Range[]).map((r) => (
           <button
             key={r}
             type="button"
@@ -135,26 +137,34 @@ export function NetWorthChart({
               labelFormatter={(t) => fmtLabel(Number(t))}
               formatter={(value) => [usd.format(Number(value)), "Net worth"]}
             />
-            {range !== "3M" && (
-              <ReferenceLine
-                y={goalValue}
-                stroke={TARGET}
-                strokeDasharray="6 4"
-                label={{
-                  value: `Goal ${compactUsd(goalValue)}`,
-                  position: "insideTopRight",
-                  fill: TARGET,
-                  fontSize: 11,
-                }}
-              />
-            )}
+            <ReferenceLine
+              y={goalValue}
+              stroke={TARGET}
+              strokeDasharray="6 4"
+              label={{
+                value: `Goal ${compactUsd(goalValue)}`,
+                position: "insideTopRight",
+                fill: TARGET,
+                fontSize: 11,
+              }}
+            />
             <Line
               type="monotone"
               dataKey="netWorth"
               stroke={SERIES}
               strokeWidth={2}
-              dot={false}
-              activeDot={{ r: 4 }}
+              dot={(props: { cx?: number; cy?: number; payload?: NetWorthPoint; key?: React.Key | null }) => (
+                <circle
+                  key={props.key ?? undefined}
+                  cx={props.cx}
+                  cy={props.cy}
+                  r={props.payload?.live ? 4 : 3}
+                  fill={props.payload?.live ? "#ffffff" : SERIES}
+                  stroke={SERIES}
+                  strokeWidth={props.payload?.live ? 2 : 0}
+                />
+              )}
+              activeDot={{ r: 5 }}
               isAnimationActive={false}
             />
           </LineChart>

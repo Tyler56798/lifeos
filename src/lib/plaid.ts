@@ -545,11 +545,24 @@ export async function applyStudentLoanPayment(
   };
 }
 
-export async function syncAllItems(admin: Admin, userId: string) {
-  const { data: items } = await admin
+// Plaid errors carry the useful code in response.data (ITEM_LOGIN_REQUIRED
+// etc.); surface that rather than axios' "Request failed with status code 400".
+function plaidErrorMessage(err: unknown): string {
+  const data = (err as { response?: { data?: { error_code?: string; error_message?: string } } })
+    ?.response?.data;
+  if (data?.error_code || data?.error_message) {
+    return [data.error_code, data.error_message].filter(Boolean).join(": ");
+  }
+  return err instanceof Error ? err.message : "sync failed";
+}
+
+export async function syncAllItems(admin: Admin, userId: string, onlyItemId?: string) {
+  let query = admin
     .from("plaid_items")
     .select("id, user_id, item_id, institution_name, access_token_enc, sync_cursor")
     .eq("user_id", userId);
+  if (onlyItemId) query = query.eq("id", onlyItemId);
+  const { data: items } = await query;
 
   const results = [];
   for (const item of (items ?? []) as PlaidItemRow[]) {
@@ -557,11 +570,18 @@ export async function syncAllItems(admin: Admin, userId: string) {
       const accounts = await syncItemBalances(admin, item);
       const transactions = await syncItemTransactions(admin, item);
       results.push({ institution: item.institution_name, accounts, new_transactions: transactions });
+      await admin
+        .from("plaid_items")
+        .update({ last_error: null, last_error_at: null })
+        .eq("id", item.id);
     } catch (err) {
-      results.push({
-        institution: item.institution_name,
-        error: err instanceof Error ? err.message : "sync failed",
-      });
+      const message = plaidErrorMessage(err);
+      results.push({ institution: item.institution_name, error: message });
+      // Remembered per institution so the finance page can offer Reconnect.
+      await admin
+        .from("plaid_items")
+        .update({ last_error: message.slice(0, 300), last_error_at: new Date().toISOString() })
+        .eq("id", item.id);
     }
   }
   await autoClearEarmarks(admin, userId);

@@ -15,7 +15,7 @@ export type ExpenseDetail = {
   categories: CategoryLine[]; // variable + IOU-charge categories, desc
   fixed: { name: string; amount: number }[];
   paybacks: Line[]; // inflows that reduce expenses (negative amounts)
-  uncategorized: Line[]; // not counted; shown so the owner can go review
+  uncategorizedCount: number; // charges counted but not reviewed yet
 };
 export type NwDetail = {
   since: string | null; // "Aug 31" — the previous month's last snapshot day
@@ -72,7 +72,9 @@ export function FinanceTiles({
           <p className="mt-1 text-xs text-white/60">
             {expenses.paybacks.length
               ? `after ${usd.format(-expenses.paybacks.reduce((s, p) => s + p.amount, 0))} paid back`
-              : "budgeted categories"}
+              : expenses.uncategorizedCount
+                ? `incl. ${expenses.uncategorizedCount} unreviewed`
+                : "all charges this month"}
           </p>
         </Tile>
         <Tile
@@ -182,7 +184,6 @@ function IncomePanel({ d, total }: { d: IncomeDetail; total: number }) {
 function ExpensePanel({ d, total }: { d: ExpenseDetail; total: number }) {
   const [openCat, setOpenCat] = useState<string | null>(null);
   const paidBack = d.paybacks.reduce((s, p) => s + p.amount, 0); // negative
-  const uncategorizedTotal = d.uncategorized.reduce((s, u) => s + u.amount, 0);
   return (
     <div>
       <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-white/60">
@@ -239,11 +240,11 @@ function ExpensePanel({ d, total }: { d: ExpenseDetail; total: number }) {
         value={usd.format(total)}
         sub={paidBack ? `after −${usd.format(-paidBack)} paid back` : undefined}
       />
-      {d.uncategorized.length > 0 && (
+      {d.uncategorizedCount > 0 && (
         <div className="mt-3 border-t border-white/15 pt-2">
           <p className="text-xs text-white/60">
-            Not counted — {d.uncategorized.length} uncategorized charge
-            {d.uncategorized.length === 1 ? "" : "s"} ({usd.format(uncategorizedTotal)}) ·{" "}
+            {d.uncategorizedCount} charge{d.uncategorizedCount === 1 ? "" : "s"} counted but not
+            reviewed yet — reviewing moves each to its category (or out, if it&apos;s a transfer) ·{" "}
             <a href="/transactions" className="underline underline-offset-2 text-white/80">
               review →
             </a>
