@@ -124,6 +124,31 @@ Running log per CLAUDE.md. Updated 2026-09-04 (IOU redesign, push self-heal, net
   logged as income. Offered: pull dividends via Plaid investments and log
   them as Interest income.
 
+### Round 5 (same day) — refunds, final model
+
+- **A pending refund STAYS an expense** in its category **and** is an asset of
+  equal value in "Refunds pending" (owner: balance sheet vs P&L; no double
+  count). When the credit posts the card balance drops and the asset drops;
+  `matchRefunds` sets charge + credit to "Refund", which is now **expense**
+  behavior, so they net to zero. Credits (negative amounts) in any spending
+  category reduce that category (store returns too).
+- **Auto-detect:** exact amount, dated on/after the charge, preferring the same
+  card (`account_id`) then the same merchant; runs on every sync and on flag.
+- **"Not coming" bug:** `refund_status` had a check constraint allowing only
+  pending/refunded, so `cancelled` was rejected and the button hung. Migration
+  0027 allows it; the card now shows the API error if anything fails.
+- Owner decisions: Mp 400 $10 received; Bodyspec $49.95 and Anthropic $100
+  cancelled (kept as expenses). Pending now: Beacons.ai $200, annual fees
+  $150 + $250 (downgraded cards), Uber $17.84 → asset $617.84; Aug 31 baseline
+  $200 → Aug 31 close $65,110.54.
+- **Vanguard increases = Interest income** (`accounts.metadata.income_on_increase`
+  on the brokerage row; `syncItemBalances` logs each positive delta as an
+  income_event, deduped by account+day+balance). Backfilled the +$355.53
+  (Jul 29 → Sep 4) as 2026-08-31 interest. Deposits into Vanguard would be
+  mis-logged — owner said "unless I say otherwise".
+- Stale badges removed (is_stale_after_days = null): Popup Bagels, Last
+  month's rent, Boat, Truck — owner confirmed the values.
+
 ## Finance audit + named splits (2026-08-16)
 
 Owner-requested cleanup applied directly to prod DB (no deploy needed):
