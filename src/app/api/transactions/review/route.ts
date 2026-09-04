@@ -80,7 +80,25 @@ export async function POST(request: Request) {
         },
         { onConflict: "plaid_transaction_id" }
       );
+    } else {
+      // Re-filed as something that is NOT income (an IOU payback, a
+      // transfer): drop the income event a previous categorization logged.
+      // The auto-detected allowance is independent of the category and stays.
+      await admin
+        .from("income_events")
+        .delete()
+        .eq("user_id", user.id)
+        .eq("plaid_transaction_id", tx.plaid_transaction_id)
+        .not("source", "ilike", "allowance%");
     }
+  }
+  if (category === null && Number(tx.amount) < 0) {
+    await admin
+      .from("income_events")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("plaid_transaction_id", tx.plaid_transaction_id)
+      .not("source", "ilike", "allowance%");
   }
 
   // Student loan payment: apply the amortization step (month-guarded, so the

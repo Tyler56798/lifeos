@@ -46,7 +46,7 @@ export function FinanceTiles({
 
   return (
     <div>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-3">
         <Tile
           label="Income this month"
           value={usd.format(incomeMTD)}
@@ -117,7 +117,7 @@ function Tile({
       type="button"
       onClick={onClick}
       aria-expanded={active}
-      className="rounded-xl p-4 text-left transition-colors"
+      className="min-w-0 rounded-xl p-4 text-left transition-colors"
       style={{
         background: active ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.06)",
         border: `1px solid ${active ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.18)"}`,
@@ -129,7 +129,9 @@ function Tile({
           {active ? "▴" : "▾"}
         </span>
       </p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-1 truncate text-xl font-semibold tabular-nums lg:text-2xl" title={value}>
+        {value}
+      </p>
       {children}
     </button>
   );

@@ -1,6 +1,61 @@
 # NOTES.md — decisions, provided values, and assumptions
 
-Running log per CLAUDE.md. Updated 2026-08-16 (finance audit + named splits).
+Running log per CLAUDE.md. Updated 2026-09-04 (IOU redesign, push self-heal, net-worth dating).
+
+## Five owner issues (2026-09-04) — all fixed + deployed same day
+
+1. **Push toggle turned itself off every 1–2 days.** Root cause: the toggle only
+   reflected `pushManager.getSubscription()` in that browser; iOS rotates/drops
+   the subscription and nothing re-subscribed. Fix: `src/lib/push-client.ts`
+   reconciles silently on every app open + foreground (permission granted → re-
+   subscribe and re-POST; explicit "turn off" sets a localStorage opt-out the
+   reconcile respects), `public/sw.js` handles `pushsubscriptionchange` and
+   always shows *some* notification (silent pushes get the site's push revoked),
+   `lib/push.ts` logs every non-410 failure (they were swallowed),
+   `push_subscriptions.last_seen_at` updates on each re-POST. Test push 2026-09-04
+   to all 3 stored Apple endpoints: 201 each.
+2. **Open tasks showed 10 of 16.** Dashboard query had `.limit(10)` ordered by
+   created_at DESC and the header count was the truncated length; chat saw 20.
+   Now `lib/tasks.ts` sorts every open task priority → deadline → age; chat 100.
+3. **Income / expense / NW-change tiles expand** (`components/finance-tiles.tsx`):
+   income events; expenses by category → transactions, paybacks, uncategorized
+   (not counted); NW change per account vs the previous month-end.
+4. **IOU redesign** (owner model "A"): a fronted charge counts IN FULL as an
+   expense the month it happens (splits only record who owes what); an inflow
+   filed as `Friends payback` / `Parents payback` (behavior `iou_payback`)
+   REDUCES that month's expenses. New charge category `Parents owe me`
+   (`Parents payback` was doing both jobs; positive rows migrated). Receivable
+   balances are DERIVED from unsettled transactions (`lib/iou.ts`,
+   `transactions.iou_settled_at`) — no stored ledger, no `metadata.applied`, no
+   Zelle/Venmo amount matching (`autoClearReceivables` + `RECEIVABLES` deleted;
+   the roommate PAYABLE keeps its banner). Clearing = `POST /api/iou/settle`
+   (`{id}`, `{id, person}`, `{party}`, `{id, undo:true}`) from the IOU cards.
+   Data: the 16 pre-existing items were settled (parents backdated to
+   2026-08-21 — Lisa Hummel Zelle $1,335; friends today), plus two legacy
+   leftovers (BevMo 8/6, Xfinity 7/19) already paid per the 8/16 audit. Both
+   receivables now $0; anything the owner files from here on stays open until
+   clicked. Budget bars now show the full charge (owner accepted this cost).
+5. **Net worth dating + change.** Snapshots gain `as_of` (ET day of
+   `captured_at − 3h`; migration 0025 backfilled, deduped, unique per user-day).
+   The 00:10 ET nightly capture is therefore dated the day it closes — the
+   "Aug 1 = 64,346" row is really Jul 31. The cron now calls
+   `rearmRecurringEarmarks` BEFORE capturing so month-end closes carry the
+   $3,100 rent earmark (the Aug 31 close had been captured 2h40m before the
+   re-arm → +$3.1k false peak → "NW change −$1,800" on Sep 4). "NW change" =
+   live net worth − snapshot for the last day of the previous month.
+   Trend chart is a real time axis (`XAxis type="number" scale="time"`) with
+   3M / 1Y / All (default 1Y); the old categorical axis gave 47 monthly and 47
+   daily points equal spacing → the flat shelf Jul 26–Aug 26.
+   History corrections applied (owner-approved): Jul 31–Aug 15 and Aug 31
+   closes −$3,100 (earmark should have been armed: roommate rent money was in
+   checking); Aug 21 onward −$770.94 / −$942.86 (parents' receivable should
+   have been zero after they paid). Month-ends now: Jun 30 $63,905 · Jul 31
+   $61,246 · Aug 31 $64,077. account_snapshots rows added at the Aug 31 capture
+   (Parents owe me 0, earmark 3,100) so the per-account panel reconciles.
+   Chat `set_earmark` no longer wipes `auto_clear.recur` / `cleared_history`
+   (the 2026-09-02 reset had silently disabled the monthly re-arm; restored).
+   Review route now deletes a stale `income_events` row when an inflow is
+   re-filed as non-income (allowance auto-detect rows are kept).
 
 ## Finance audit + named splits (2026-08-16)
 

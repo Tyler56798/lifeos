@@ -77,6 +77,9 @@ const tools: Anthropic.Tool[] = [
     description:
       "Record income received (parental allowance, flipping sale proceeds, business income). " +
       "Income counts toward the $10k/month goal. Spending is NOT negative income. " +
+      "NEVER use this for friends/parents paying the user back for something he fronted (an IOU): " +
+      "that is not income — tell him to file the incoming Venmo/Zelle as 'Friends payback' or " +
+      "'Parents payback' in the transaction reviewer and tap Paid on the IOU card. " +
       "When the user sells a flipping item, log the sale here AND zero/update the item's account.",
     input_schema: {
       type: "object",
@@ -1122,6 +1125,7 @@ Rules:
 - Voice dictation garbles words; interpret generously against the account and task names above.
 - Only manual accounts can be updated by voice. Plaid/formula/KBB accounts update themselves (offer sync_plaid_accounts to refresh them).
 - Income (allowance, flipping sales, business income) goes through log_income. Spending is never negative income; investment losses are neither income nor expense.
+- IOUs: when the owner fronts money for friends/parents he files the charge as "Friends owe me" / "Parents owe me" (it counts as his expense). When they pay him back that is NOT income — he files the inflow as "Friends payback" / "Parents payback" (it reduces that month's expenses) and taps Paid on the IOU card on /finance. Never log_income a payback.
 - Selling a flipping item = log_income for the proceeds + update_manual_account to zero the item.
 - After acting, reply with a one- or two-sentence confirmation including the new net worth when an account changed.
 - Ask for clarification only when a value or target is genuinely ambiguous.
