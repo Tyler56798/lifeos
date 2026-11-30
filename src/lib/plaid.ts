@@ -1,8 +1,15 @@
 import "server-only";
-import { Configuration, PlaidApi, PlaidEnvironments, type Transaction } from "plaid";
+import { Configuration, PlaidApi, PlaidEnvironments, type AccountBase, type Transaction } from "plaid";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptSecret } from "@/lib/crypto";
 import { recomputeRefundsPending } from "@/lib/refunds";
+import {
+  drainSheetOutbox,
+  enqueueSheetDeltas,
+  pushSheetBalances,
+  sheetsEnabled,
+  type AccountGroup,
+} from "@/lib/sheets-sync";
 
 export function plaidClient() {
   const env = process.env.PLAID_ENV ?? "production";
@@ -70,11 +77,54 @@ export type PlaidItemRow = {
   sync_cursor: string | null;
 };
 
-// Pull current balances for one item and update the linked accounts rows.
-export async function syncItemBalances(admin: Admin, item: PlaidItemRow) {
+export type BalanceMode = "cached" | "realtime";
+
+function plaidErrorCode(err: unknown): string | undefined {
+  return (err as { response?: { data?: { error_code?: string } } })?.response?.data?.error_code;
+}
+
+// Accounts + balances for one item.
+// "cached" = /accounts/get (free; as of Plaid's last refresh of the item).
+// "realtime" = /accounts/balance/get (Plaid Balance product, BILLED PER CALL) —
+// manual use only (owner decision 2026-11-30: no scheduled realtime calls).
+export async function fetchItemAccounts(
+  item: PlaidItemRow,
+  mode: BalanceMode = "cached"
+): Promise<AccountBase[]> {
   const client = plaidClient();
-  const accessToken = decryptSecret(item.access_token_enc);
-  const { data } = await client.accountsBalanceGet({ access_token: accessToken });
+  const access_token = decryptSecret(item.access_token_enc);
+  if (mode === "cached") {
+    return (await client.accountsGet({ access_token })).data.accounts;
+  }
+  try {
+    return (await client.accountsBalanceGet({ access_token })).data.accounts;
+  } catch (err) {
+    // Capital One has no real-time balances for credit cards: it requires
+    // min_last_updated_datetime, and may still refuse — fall back to cached.
+    if (plaidErrorCode(err) !== "INVALID_FIELD") throw err;
+    try {
+      const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+      return (
+        await client.accountsBalanceGet({ access_token, options: { min_last_updated_datetime: since } })
+      ).data.accounts;
+    } catch (err2) {
+      if (plaidErrorCode(err2) !== "LAST_UPDATED_DATETIME_OUT_OF_RANGE") throw err2;
+      return (await client.accountsGet({ access_token })).data.accounts;
+    }
+  }
+}
+
+// Pull balances for one item and update the linked accounts rows.
+export async function syncItemBalances(admin: Admin, item: PlaidItemRow) {
+  return (await syncItemBalancesDetailed(admin, item)).length;
+}
+
+export async function syncItemBalancesDetailed(
+  admin: Admin,
+  item: PlaidItemRow,
+  mode: BalanceMode = "cached"
+): Promise<AccountBase[]> {
+  const data = { accounts: await fetchItemAccounts(item, mode) };
 
   // Investment accounts deliver no transactions through /transactions/sync, so
   // a money-market dividend is visible only as the balance going up. Accounts
@@ -127,7 +177,7 @@ export async function syncItemBalances(admin: Admin, item: PlaidItemRow) {
       throw new Error(`Balance write failed for ${name}: ${error.message}`);
     }
   }
-  return data.accounts.length;
+  return data.accounts;
 }
 
 // Incremental transactions sync for one item (Plaid /transactions/sync).
@@ -272,6 +322,16 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
         );
       }
     }
+    // Forward the same deltas to the Google Sheet (queued; drained after the
+    // whole sync so a sheet outage never blocks LifeOS).
+    await enqueueSheetDeltas(
+      admin,
+      item.user_id,
+      [...data.added, ...data.modified],
+      data.removed.map((r) => r.transaction_id),
+      data.accounts
+    );
+
     if (data.removed.length) {
       await admin
         .from("transactions")
@@ -635,11 +695,14 @@ export async function syncAllItems(admin: Admin, userId: string, onlyItemId?: st
   const { data: items } = await query;
 
   const results = [];
+  const groups: AccountGroup[] = [];
   for (const item of (items ?? []) as PlaidItemRow[]) {
     try {
-      const accounts = await syncItemBalances(admin, item);
+      const acctList = await syncItemBalancesDetailed(admin, item);
+      const accounts = acctList.length;
       const transactions = await syncItemTransactions(admin, item);
       results.push({ institution: item.institution_name, accounts, new_transactions: transactions });
+      groups.push({ itemId: item.id, institution: item.institution_name ?? "", accounts: acctList });
       await admin
         .from("plaid_items")
         .update({ last_error: null, last_error_at: null })
@@ -658,5 +721,24 @@ export async function syncAllItems(admin: Admin, userId: string, onlyItemId?: st
   await rearmRecurringEarmarks(admin, userId);
   await recomputeRefundsPending(admin, userId);
   await autoClearPayables(admin, userId);
+
+  // Google Sheet: send queued transaction deltas, then balances. A partial
+  // sync (onlyItemId) skips balances so other items are not seen as removed.
+  if (sheetsEnabled()) {
+    try {
+      const tx = await drainSheetOutbox(admin, userId);
+      console.log(`[sheets] transactions sent: +${tx.sent_upserts} / -${tx.sent_removes}`);
+      if (!onlyItemId) {
+        const { data: allItems } = await admin.from("plaid_items").select("id").eq("user_id", userId);
+        const bal = await pushSheetBalances(admin, userId, groups, (allItems ?? []).map((i) => i.id));
+        console.log("[sheets] balances:", JSON.stringify(bal));
+      }
+    } catch (err) {
+      console.error(`[sheets] push failed (will retry next run): ${err instanceof Error ? err.message : err}`);
+    }
+  }
+  for (const r of results) {
+    if ("error" in r) console.warn(`[plaid] ${r.institution} needs attention: ${r.error}`);
+  }
   return results;
 }
