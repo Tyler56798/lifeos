@@ -7,6 +7,7 @@
     { "path": "/api/cron/daily-snapshot", "schedule": "10 4 * * *" },
     { "path": "/api/cron/loan-payment", "schedule": "0 14 6 * *" },
     { "path": "/api/cron/nag-engine", "schedule": "*/30 * * * *" },
-    { "path": "/api/cron/weekly-digest", "schedule": "0 22 * * 0" }
+    { "path": "/api/cron/weekly-digest", "schedule": "0 22 * * 0" },
+    { "path": "/api/cron/sheets-balances", "schedule": "5 * * * *" }
   ]
 }

@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "db:migrate": "node scripts/migrate.mjs"
+    "db:migrate": "node scripts/migrate.mjs",
+    "sync:balances": "node scripts/sheets-sync.mjs balances",
+    "sync:sheet-backfill": "node scripts/sheets-sync.mjs backfill"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.112.3",
