@@ -50,6 +50,9 @@ export function budgetCategoryFor(plaidPrimary: string | null | undefined): stri
 // Prior months come from the owner's historical net-worth import.
 export const TRACKING_START = "2026-07-01";
 
+// Monthly allowance Zelles from the owner's parents (see syncItemTransactions).
+const ALLOWANCE_AMOUNTS = [2166, 2300];
+
 const TRANSFER_NAME_RE =
   /payment thank you|mobile payment|autopay|e-?payment|online payment|ach pmt/i;
 
@@ -303,13 +306,15 @@ export async function syncItemTransactions(admin: Admin, item: PlaidItemRow) {
     }
     added += data.added.length;
 
-    // Auto-log the parental allowance: incoming Zelle of ~$2,166 (Plaid
-    // reports inflows as negative amounts). Deduped on the transaction id.
+    // Auto-log the parental allowance: incoming Zelle of one of the known
+    // allowance amounts (Plaid reports inflows as negative amounts). $2,166
+    // through Sep 2026; $2,300 from Oct 2026 (owner, 2026-12-01). Deduped on
+    // the transaction id.
     for (const t of data.added) {
       if (t.date < TRACKING_START) continue;
       const label = `${t.name ?? ""} ${t.merchant_name ?? ""}`.toLowerCase();
       const inflow = -t.amount; // positive when money came in
-      if (label.includes("zelle") && Math.abs(inflow - 2166) < 1) {
+      if (label.includes("zelle") && ALLOWANCE_AMOUNTS.some((amt) => Math.abs(inflow - amt) < 1)) {
         await admin.from("income_events").upsert(
           {
             user_id: item.user_id,
