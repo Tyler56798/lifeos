@@ -29,6 +29,7 @@ export type SheetTxn = {
   account_mask: string;
   pfc_primary: string;
   pfc_detailed: string;
+  check_number: string | null; // backup signal for the sheet's "Rent check" rule
 };
 
 export type SheetAccount = {
@@ -59,6 +60,7 @@ export function toSheetTxn(t: Transaction, accounts: Map<string, AccountBase>): 
     account_mask: acct?.mask ?? "",
     pfc_primary: t.personal_finance_category?.primary ?? "",
     pfc_detailed: t.personal_finance_category?.detailed ?? "",
+    check_number: t.check_number ?? null,
   };
 }
 

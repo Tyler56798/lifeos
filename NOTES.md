@@ -610,3 +610,5 @@ Spec: `plaid-to-sheets-cursor-spec.md` (written in Claude Desktop). Sheet: "Fina
 - Sheet time zone was America/Los_Angeles while the script writes America/New_York dates → every date showed a day early. Set the sheet to America/New_York (2026-12-01), cleared the bad history row, resent.
 - Env: SHEETS_WEBHOOK_URL, SHEETS_SYNC_TOKEN, SYNC_START_DATE (set via `npm run sheets:token` / `npm run sheets:url -- <url>`). Must also be in Vercel prod env.
 - After the first prod deploy, run `npm run sync:sheet-backfill -- --prod` once to cover transactions prod synced before the new code was live (idempotent).
+- 2026-12-01 rent rule patch (v2.1, from Claude Desktop): Apps Script now suggests `Rent: roommate` for roommate Zelles and `Rent check` for the $3,100 check, using the sheet's Rent tab (named ranges ROOMMATES, RENT_TOTAL — names/amounts live in the sheet, never in code). Applied as a patch to the deployed Code.gs (web app version 2, same URL); testRentSuggest passed all 5 cases. App sends `check_number` per transaction as a backup signal.
+- Owner: allowances are never transfers; don't backfill Oct/Nov allowance income.
