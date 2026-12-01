@@ -600,3 +600,13 @@ All three open feature_requests implemented and marked done:
   paychecks, 12 transactions (3 unreviewed), 3-day gym split with history,
   4 supplements, food/macros/water, 30d weight+Oura, daily_log, tasks, chat.
 - Reseed anytime: recreate scripts/_tmp-demo pattern (idempotent wipe+seed).
+
+## Plaid -> Google Sheets sync (2026-12-01, branch feat/sheets-sync)
+Spec: `plaid-to-sheets-cursor-spec.md` (written in Claude Desktop). Sheet: "Finance" (Transactions + Balances tabs), bound Apps Script web app.
+- Transactions: deltas since SYNC_START_DATE (2026-11-01) are queued in `sheet_outbox` during the normal `/transactions/sync` and drained after `syncAllItems`. Rows are deleted only when the sheet answers ok; LifeOS's own cursor is never held back by the sheet. One-time backfill: `npm run sync:sheet-backfill` (re-pulls via free `/transactions/get` for Plaid's detailed category).
+- Balances: pushed after every full sync + hourly cron `/api/cron/sheets-balances` (7:00–23:59 ET, cached). `npm run sync:balances [-- --list-accounts | --dry-run | --realtime]` (needs `npm run dev`, or `--prod`).
+- Owner decision 2026-11-30: LifeOS balances now use free `/accounts/get`; billed `/accounts/balance/get` only via `--realtime`.
+- Owner decision 2026-12-01: SoFi vaults (Plaid subtype `cash management`: utilities fund "rent" ••4504, vacation "Flipping Money" ••4503) are never Liquid; script suggests Liquid for `checking` only. Owner tags his $100 utilities-vault contributions as Utilities in column D.
+- Sheet time zone was America/Los_Angeles while the script writes America/New_York dates → every date showed a day early. Set the sheet to America/New_York (2026-12-01), cleared the bad history row, resent.
+- Env: SHEETS_WEBHOOK_URL, SHEETS_SYNC_TOKEN, SYNC_START_DATE (set via `npm run sheets:token` / `npm run sheets:url -- <url>`). Must also be in Vercel prod env.
+- After the first prod deploy, run `npm run sync:sheet-backfill -- --prod` once to cover transactions prod synced before the new code was live (idempotent).
