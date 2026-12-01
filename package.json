@@ -9,7 +9,9 @@
     "lint": "eslint",
     "db:migrate": "node scripts/migrate.mjs",
     "sync:balances": "node scripts/sheets-sync.mjs balances",
-    "sync:sheet-backfill": "node scripts/sheets-sync.mjs backfill"
+    "sync:sheet-backfill": "node scripts/sheets-sync.mjs backfill",
+    "sheets:token": "node scripts/sheets-setup.mjs token",
+    "sheets:url": "node scripts/sheets-setup.mjs url"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.112.3",
