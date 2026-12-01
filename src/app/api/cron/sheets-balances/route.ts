@@ -4,9 +4,11 @@ import { runSheetBalances } from "@/lib/sheets-jobs";
 
 export const maxDuration = 300;
 
-// Hourly (vercel.json "5 * * * *"): pushes cached (free) Plaid balances to the
-// Finance sheet's Balances tab between 7:00 and 23:59 America/New_York, and
-// retries any queued transaction deltas. Never uses the billed realtime call.
+// Daily morning refresh (vercel.json "5 12 * * *" = 7:05 ET in winter; the
+// Vercel Hobby plan allows only daily crons — owner chose daily-only on
+// 2026-12-01). Pushes cached (free) Plaid balances to the Finance sheet's
+// Balances tab (and refreshes LifeOS's own balances) and retries any queued
+// transaction deltas. Skips 0:00–6:59 ET. Never uses the billed realtime call.
 export async function GET(request: Request) {
   const auth = request.headers.get("authorization");
   if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
